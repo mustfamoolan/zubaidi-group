@@ -48,6 +48,17 @@
     <div x-data="invoiceList" x-init="checkOpenModal()">
         <script src="/assets/js/simple-datatables.js"></script>
 
+        @if (session('success'))
+            <div class="mb-4 flex items-center p-3.5 rounded text-success bg-success-light dark:bg-success-dark-light">
+                <span class="ltr:pr-2 rtl:pl-2"><strong class="ltr:mr-1 rtl:ml-1">نجاح!</strong>{{ session('success') }}</span>
+            </div>
+        @endif
+        @if (session('error'))
+            <div class="mb-4 flex items-center p-3.5 rounded text-danger bg-danger-light dark:bg-danger-dark-light">
+                <span class="ltr:pr-2 rtl:pl-2"><strong class="ltr:mr-1 rtl:ml-1">خطأ!</strong>{{ session('error') }}</span>
+            </div>
+        @endif
+
         <div class="panel px-0 border-[#e0e6ed] dark:border-[#1b2e4b]">
             <div class="px-5">
                 <div class="md:absolute md:top-5 ltr:md:left-5 rtl:md:right-5">
@@ -97,7 +108,7 @@
     </div>
 
     <!-- Modal إضافة فاتورة -->
-    <div x-data="{ open: false, shippingStatus: 'shipped' }"
+    <div x-data="{ open: {{ $errors->any() ? 'true' : 'false' }}, shippingStatus: '{{ old('shipping_status', 'shipped') }}' }"
          @open-modal.window="if ($event.detail === 'add-invoice-modal') open = true"
          @close-modal.window="open = false"
          @keydown.escape.window="open = false"
@@ -116,20 +127,30 @@
                     </button>
                 </div>
                 <div class="p-5 overflow-y-auto max-h-[calc(90vh-120px)] modal-scroll">
-                    <form action="{{ route('companies.invoices.store', $company) }}" method="POST">
+                    @if ($errors->any())
+                        <div class="mb-5 p-3.5 rounded text-danger bg-danger-light dark:bg-danger-dark-light">
+                            <strong class="font-bold">يرجى تصحيح الأخطاء التالية:</strong>
+                            <ul class="list-disc pr-5 mt-2">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+                    <form action="{{ route('companies.invoices.store', $company) }}" method="POST" onsubmit="prepareInvoiceFormSubmit(this)">
                         @csrf
                         <div class="mb-5">
                             <label for="invoice_number">رقم الفاتورة</label>
                             <div class="flex">
                                 <div class="bg-[#eee] flex justify-center items-center ltr:rounded-l-md rtl:rounded-r-md px-3 font-semibold border ltr:border-r-0 rtl:border-l-0 border-[#e0e6ed] dark:border-[#17263c] dark:bg-[#1b2e4b]">#</div>
-                                <input id="invoice_number" name="invoice_number" type="text" placeholder="INV-000001" class="form-input ltr:rounded-l-none rtl:rounded-r-none" required />
+                                <input id="invoice_number" name="invoice_number" type="text" placeholder="INV-000001" class="form-input ltr:rounded-l-none rtl:rounded-r-none" value="{{ old('invoice_number') }}" required />
                             </div>
                         </div>
 
                         <div class="mb-5">
                             <label for="amount_usd">المبلغ (بالدولار)</label>
                             <div class="flex">
-                                <input id="amount_usd" name="amount_usd" type="text" step="0.01" placeholder="100.00" class="form-input rounded-none number-input" required oninput="calculateTotalAmount()" />
+                                <input id="amount_usd" name="amount_usd" type="text" step="0.01" placeholder="100.00" class="form-input rounded-none number-input" value="{{ old('amount_usd') }}" required oninput="calculateTotalAmount()" />
                                 <div class="bg-[#eee] flex justify-center items-center ltr:rounded-r-md rtl:rounded-l-md px-3 font-semibold border ltr:border-l-0 rtl:border-r-0 border-[#e0e6ed] dark:border-[#17263c] dark:bg-[#1b2e4b]">USD</div>
                             </div>
                         </div>
@@ -137,7 +158,7 @@
                         <div class="mb-5">
                             <label for="exchange_rate">سعر الصرف</label>
                             <div class="flex">
-                                <input id="exchange_rate" name="exchange_rate" type="text" step="0.01" placeholder="1500.00" class="form-input rounded-none number-input" required oninput="calculateTotalAmount()" />
+                                <input id="exchange_rate" name="exchange_rate" type="text" step="0.01" placeholder="1500.00" class="form-input rounded-none number-input" value="{{ old('exchange_rate') }}" required oninput="calculateTotalAmount()" />
                                 <div class="bg-[#eee] flex justify-center items-center ltr:rounded-r-md rtl:rounded-l-md px-3 font-semibold border ltr:border-l-0 rtl:border-r-0 border-[#e0e6ed] dark:border-[#17263c] dark:bg-[#1b2e4b]">دينار/دولار</div>
                             </div>
                         </div>
@@ -145,11 +166,11 @@
                         <div class="mb-5">
                             <label for="bank_commission_percent">عمولة المصرف (نسبة مئوية)</label>
                             <div class="flex">
-                                <input id="bank_commission_percent" name="bank_commission_percent" type="text" step="0.01" min="0" max="100" placeholder="0.00" class="form-input rounded-none number-input" value="0" oninput="calculateTotalAmount()" />
+                                <input id="bank_commission_percent" name="bank_commission_percent" type="text" step="0.01" min="0" max="100" placeholder="0.00" class="form-input rounded-none number-input" value="{{ old('bank_commission_percent', 0) }}" oninput="calculateTotalAmount()" />
                                 <div class="bg-[#eee] flex justify-center items-center ltr:rounded-r-md rtl:rounded-l-md px-3 font-semibold border ltr:border-l-0 rtl:border-r-0 border-[#e0e6ed] dark:border-[#17263c] dark:bg-[#1b2e4b]">%</div>
                             </div>
                             <!-- حقل مخفي لإرسال المبلغ المحسوب -->
-                            <input type="hidden" id="bank_commission" name="bank_commission" value="0" />
+                            <input type="hidden" id="bank_commission" name="bank_commission" value="{{ old('bank_commission', 0) }}" />
                         </div>
 
                         <div class="mb-5">
@@ -174,14 +195,14 @@
                             <select id="bank_id" name="bank_id" class="form-select" required>
                                 <option value="">اختر مصرف</option>
                                 @foreach($banks as $bank)
-                                    <option value="{{ $bank->id }}">{{ $bank->name }} ({{ number_format($bank->current_balance, 2) }} {{ $bank->currency }})</option>
+                                    <option value="{{ $bank->id }}" {{ old('bank_id') == $bank->id ? 'selected' : '' }}>{{ $bank->name }} ({{ number_format($bank->current_balance, 2) }} {{ $bank->currency }})</option>
                                 @endforeach
                             </select>
                         </div>
 
                         <div class="mb-5">
                             <label for="invoice_date">تاريخ الفاتورة</label>
-                            <input id="invoice_date" name="invoice_date" type="date" class="form-input" required />
+                            <input id="invoice_date" name="invoice_date" type="date" class="form-input" value="{{ old('invoice_date', date('Y-m-d')) }}" required />
                         </div>
 
                         <div class="mb-5">
@@ -189,7 +210,7 @@
                             <select id="beneficiary_id" name="beneficiary_id" class="form-select" required>
                                 <option value="">اختر المستفيد</option>
                                 @foreach($beneficiaries as $beneficiary)
-                                    <option value="{{ $beneficiary->id }}">{{ $beneficiary->name }}</option>
+                                    <option value="{{ $beneficiary->id }}" {{ old('beneficiary_id') == $beneficiary->id ? 'selected' : '' }}>{{ $beneficiary->name }}</option>
                                 @endforeach
                             </select>
                             <p class="text-xs text-gray-500 mt-1">
@@ -218,10 +239,9 @@
 
                         <!-- الشحنات (تظهر فقط إذا كانت الحالة "مشحون") -->
                         <div class="mb-5" x-show="shippingStatus === 'shipped'">
-                            <label for="shipments">الشحنات المرتبطة <span class="text-danger" x-show="shippingStatus === 'shipped'">*</span></label>
+                            <label for="shipments">الشحنات المرتبطة</label>
                             <select id="shipments" name="shipments[]" class="selectize"
                                     multiple
-                                    :required="shippingStatus === 'shipped'"
                                     placeholder="ابحث واختر الشحنات...">
                                 @foreach($shipments as $shipment)
                                     <option value="{{ $shipment->id }}">
@@ -229,7 +249,7 @@
                                     </option>
                                 @endforeach
                             </select>
-                            <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات</small>
+                            <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات (اختياري)</small>
                             @error('shipments')
                                 <span class="text-danger text-xs">{{ $message }}</span>
                             @enderror
@@ -278,6 +298,30 @@
             }
         }
 
+        // تجهيز النموذج قبل الإرسال (إزالة فواصل الآلاف ومزامنة الشحنات)
+        function prepareInvoiceFormSubmit(form) {
+            if (typeof removeFormattersFromForm === 'function') {
+                removeFormattersFromForm(form);
+            }
+            form.querySelectorAll('input.number-input, input[name="amount_usd"], input[name="exchange_rate"], input[name="bank_commission"]').forEach(input => {
+                if (input.value) {
+                    input.value = input.value.toString().replace(/,/g, '');
+                }
+            });
+
+            const select = form.querySelector('#shipments');
+            if (select) {
+                const niceSelect = select.nextElementSibling;
+                if (niceSelect && niceSelect.classList.contains('nice-select')) {
+                    const selectedOptions = niceSelect.querySelectorAll('.list .option.selected');
+                    const selectedValues = Array.from(selectedOptions).map(opt => opt.getAttribute('data-value'));
+                    Array.from(select.options).forEach(opt => {
+                        opt.selected = selectedValues.includes(opt.value);
+                    });
+                }
+            }
+        }
+
         document.addEventListener("alpine:init", () => {
             Alpine.data('invoiceList', () => ({
                 selectedRows: [],
@@ -317,12 +361,14 @@
                 },
 
                 checkOpenModal() {
-                    // فحص إذا كان هناك query parameter لفتح modal
+                    // فحص إذا كان هناك query parameter لفتح modal أو وجود أخطاء في النموذج
                     const urlParams = new URLSearchParams(window.location.search);
-                    if (urlParams.get('open_modal') === 'true') {
-                        // إزالة parameter من URL
-                        const newUrl = window.location.pathname;
-                        window.history.replaceState({}, document.title, newUrl);
+                    const hasErrors = {{ $errors->any() ? 'true' : 'false' }};
+                    if (urlParams.get('open_modal') === 'true' || hasErrors) {
+                        if (urlParams.get('open_modal') === 'true') {
+                            const newUrl = window.location.pathname;
+                            window.history.replaceState({}, document.title, newUrl);
+                        }
 
                         // فتح modal
                         setTimeout(() => {

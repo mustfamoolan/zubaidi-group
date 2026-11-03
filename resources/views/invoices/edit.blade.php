@@ -44,7 +44,7 @@
         <div class="flex items-center justify-between mb-5">
             <h5 class="font-semibold text-lg dark:text-white-light">تعديل الفاتورة #{{ $invoice->invoice_number }}</h5>
         </div>
-        <form action="{{ route('companies.invoices.update', [$company, $invoice]) }}" method="POST">
+        <form action="{{ route('companies.invoices.update', [$company, $invoice]) }}" method="POST" onsubmit="prepareInvoiceFormSubmit(this)">
             @csrf
             @method('PUT')
 
@@ -178,10 +178,9 @@
 
             <!-- الشحنات (تظهر فقط إذا كانت الحالة "مشحون") -->
             <div class="mb-5" x-show="shippingStatus === 'shipped'">
-                <label for="shipments">الشحنات المرتبطة <span class="text-danger" x-show="shippingStatus === 'shipped'">*</span></label>
+                <label for="shipments">الشحنات المرتبطة</label>
                 <select id="shipments" name="shipments[]" class="selectize"
                         multiple
-                        :required="shippingStatus === 'shipped'"
                         placeholder="ابحث واختر الشحنات...">
                     @foreach($shipments as $shipment)
                         <option value="{{ $shipment->id }}" @if($invoice->shipments->contains($shipment->id)) selected @endif>
@@ -189,7 +188,7 @@
                         </option>
                     @endforeach
                 </select>
-                <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات</small>
+                <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات (اختياري)</small>
                 @error('shipments')
                     <span class="text-danger text-xs">{{ $message }}</span>
                 @enderror
@@ -236,6 +235,30 @@
             const totalInput = document.getElementById('total_amount_iqd');
             if (totalInput) {
                 totalInput.value = NumberFormatter.addThousandSeparator(totalAmount.toFixed(2));
+            }
+        }
+
+        // تجهيز النموذج قبل الإرسال (إزالة فواصل الآلاف ومزامنة الشحنات)
+        function prepareInvoiceFormSubmit(form) {
+            if (typeof removeFormattersFromForm === 'function') {
+                removeFormattersFromForm(form);
+            }
+            form.querySelectorAll('input.number-input, input[name="amount_usd"], input[name="exchange_rate"], input[name="bank_commission"]').forEach(input => {
+                if (input.value) {
+                    input.value = input.value.toString().replace(/,/g, '');
+                }
+            });
+
+            const select = form.querySelector('#shipments');
+            if (select) {
+                const niceSelect = select.nextElementSibling;
+                if (niceSelect && niceSelect.classList.contains('nice-select')) {
+                    const selectedOptions = niceSelect.querySelectorAll('.list .option.selected');
+                    const selectedValues = Array.from(selectedOptions).map(opt => opt.getAttribute('data-value'));
+                    Array.from(select.options).forEach(opt => {
+                        opt.selected = selectedValues.includes(opt.value);
+                    });
+                }
             }
         }
 

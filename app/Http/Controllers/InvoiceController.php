@@ -40,6 +40,17 @@ class InvoiceController extends Controller
      */
     public function store(Request $request, Company $company)
     {
+        // تنظيف المبالغ من فواصل الآلاف إن وجدت
+        if ($request->has('amount_usd')) {
+            $request->merge(['amount_usd' => str_replace(',', '', $request->amount_usd)]);
+        }
+        if ($request->has('exchange_rate')) {
+            $request->merge(['exchange_rate' => str_replace(',', '', $request->exchange_rate)]);
+        }
+        if ($request->has('bank_commission')) {
+            $request->merge(['bank_commission' => str_replace(',', '', $request->bank_commission)]);
+        }
+
         $request->validate([
             'invoice_number' => 'required|string|unique:invoices,invoice_number',
             'amount_usd' => 'required|numeric|min:0',
@@ -50,7 +61,7 @@ class InvoiceController extends Controller
             'beneficiary_id' => 'required|exists:beneficiaries,id',
             'beneficiary_company' => 'nullable|string|max:255',
             'shipping_status' => 'required|in:shipped,not_shipped',
-            'shipments' => 'required_if:shipping_status,shipped|array|min:1',
+            'shipments' => 'nullable|array',
             'shipments.*' => 'exists:shipments,id',
         ]);
 
@@ -123,6 +134,17 @@ class InvoiceController extends Controller
      */
     public function update(Request $request, Company $company, Invoice $invoice)
     {
+        // تنظيف المبالغ من فواصل الآلاف إن وجدت
+        if ($request->has('amount_usd')) {
+            $request->merge(['amount_usd' => str_replace(',', '', $request->amount_usd)]);
+        }
+        if ($request->has('exchange_rate')) {
+            $request->merge(['exchange_rate' => str_replace(',', '', $request->exchange_rate)]);
+        }
+        if ($request->has('bank_commission')) {
+            $request->merge(['bank_commission' => str_replace(',', '', $request->bank_commission)]);
+        }
+
         $request->validate([
             'invoice_number' => 'required|string|unique:invoices,invoice_number,' . $invoice->id,
             'amount_usd' => 'required|numeric|min:0',
@@ -133,7 +155,7 @@ class InvoiceController extends Controller
             'beneficiary_id' => 'required|exists:beneficiaries,id',
             'beneficiary_company' => 'nullable|string|max:255',
             'shipping_status' => 'required|in:shipped,not_shipped',
-            'shipments' => 'required_if:shipping_status,shipped|array|min:1',
+            'shipments' => 'nullable|array',
             'shipments.*' => 'exists:shipments,id',
         ]);
 
