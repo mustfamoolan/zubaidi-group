@@ -67,6 +67,7 @@ Route::middleware('auth')->group(function () {
     Route::get('companies/{company}/invoices/{invoice}/share-link', [InvoiceController::class, 'getShareLink'])->name('companies.invoices.share-link');
 
     // Shipments Management
+    Route::get('shipments/check-policy-number', [ShipmentController::class, 'checkPolicyNumber'])->name('shipments.check-policy-number');
     Route::get('companies/{company}/shipments/print-all', [ShipmentController::class, 'printAll'])->name('companies.shipments.print-all');
     Route::resource('companies.shipments', ShipmentController::class);
     Route::patch('companies/{company}/shipments/{shipment}/update-received-status', [ShipmentController::class, 'updateReceivedStatus'])->name('companies.shipments.update-received-status');

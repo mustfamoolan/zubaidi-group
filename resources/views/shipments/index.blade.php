@@ -46,12 +46,17 @@
                 selectedRows: [],
                 items: [
                     @foreach($shipments as $shipment)
+                    @php
+                        $containers = $shipment->resolvedContainers();
+                        $containerBadges = $containers->map(fn($c) => '<span class="badge bg-info/20 text-info">'.e($c->container_number).'</span>')->implode(' ');
+                        $containerSizes = $containers->pluck('container_size')->filter()->implode(' / ');
+                    @endphp
                     {
                         id: {{ $shipment->id }},
-                        container_number: '{{ $shipment->container_number }}',
-                        policy_number: '{{ $shipment->policy_number }}',
-                        invoices: `{!! $shipment->invoices->isNotEmpty() ? $shipment->invoices->map(fn($inv) => '<span class=\'badge bg-primary/20 text-primary\'>#'.$inv->invoice_number.'</span>')->implode(' ') : '-' !!}`,
-                        container_size: '{{ $shipment->container_size ?? "-" }}',
+                        container_number: @json($containerBadges ?: e($shipment->container_number)),
+                        policy_number: @json($shipment->policy_number),
+                        invoices: @json($shipment->invoices->isNotEmpty() ? $shipment->invoices->map(fn($inv) => '<span class="badge bg-primary/20 text-primary">#'.e($inv->invoice_number).'</span>')->implode(' ') : '-'),
+                        container_size: @json($containerSizes ?: ($shipment->container_size ?? '-')),
                         shipping_date: '{{ $shipment->shipping_date->format("d M Y") }}',
                         status: '{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}',
                         received_status: '{{ $shipment->received_status === "received" ? "مستلمة" : "غير مستلمة" }}',

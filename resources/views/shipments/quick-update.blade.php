@@ -91,7 +91,7 @@
                                 <tr>
                                     <td>
                                         <a href="{{ route('companies.shipments.show', [$company, $shipment]) }}" class="text-primary hover:underline font-semibold">
-                                            {{ $shipment->container_number }}
+                                            {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
                                     <td>{{ $shipment->policy_number }}</td>
@@ -157,7 +157,7 @@
                                 <tr>
                                     <td>
                                         <a href="{{ route('companies.shipments.show', [$company, $shipment]) }}" class="text-primary hover:underline font-semibold">
-                                            {{ $shipment->container_number }}
+                                            {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
                                     <td>{{ $shipment->policy_number }}</td>
@@ -230,7 +230,7 @@
                                 <tr>
                                     <td>
                                         <a href="{{ route('companies.shipments.show', [$company, $shipment]) }}" class="text-primary hover:underline font-semibold">
-                                            {{ $shipment->container_number }}
+                                            {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
                                     <td>{{ $shipment->policy_number }}</td>
@@ -303,7 +303,7 @@
                                 <tr>
                                     <td>
                                         <a href="{{ route('companies.shipments.show', [$company, $shipment]) }}" class="text-primary hover:underline font-semibold">
-                                            {{ $shipment->container_number }}
+                                            {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
                                     <td>{{ $shipment->policy_number }}</td>

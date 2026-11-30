@@ -9,13 +9,13 @@
                 <a href="{{ route('companies.shipments.index', $company) }}" class="text-primary hover:underline">الشحنات</a>
             </li>
             <li class="before:content-['/'] ltr:before:mr-1 rtl:before:ml-1">
-                <span>تعديل الشحنة #{{ $shipment->container_number }}</span>
+                <span>تعديل الشحنة - بوليصة #{{ $shipment->policy_number }}</span>
             </li>
         </ul>
 
         <div class="panel">
             <div class="flex items-center justify-between mb-5">
-                <h5 class="font-semibold text-lg dark:text-white-light">تعديل الشحنة #{{ $shipment->container_number }}</h5>
+                <h5 class="font-semibold text-lg dark:text-white-light">تعديل الشحنة - بوليصة #{{ $shipment->policy_number }}</h5>
             </div>
 
             @if ($errors->any())
@@ -34,54 +34,11 @@
                 </div>
             @endif
 
-            <form action="{{ route('companies.shipments.update', [$company, $shipment]) }}" method="POST" enctype="multipart/form-data">
+            <form x-data="shipmentForm" @submit="handleSubmit($event)" action="{{ route('companies.shipments.update', [$company, $shipment]) }}" method="POST" enctype="multipart/form-data">
                 @csrf
                 @method('PUT')
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-                    <div>
-                        <label for="container_number">رقم الحاوية <span class="text-danger">*</span></label>
-                        <input id="container_number" name="container_number" type="text" class="form-input" value="{{ old('container_number', $shipment->container_number) }}" required />
-                    </div>
-
-                    <div>
-                        <label for="policy_number">رقم البوليصة <span class="text-danger">*</span></label>
-                        <input id="policy_number" name="policy_number" type="text" class="form-input" value="{{ old('policy_number', $shipment->policy_number) }}" required />
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-                    <div>
-                        <label for="status">حالة الشحن <span class="text-danger">*</span></label>
-                        <select id="status" name="status" class="form-select" required>
-                            <option value="not_shipped" {{ old('status', $shipment->status) === 'not_shipped' ? 'selected' : '' }}>غير مشحون</option>
-                            <option value="shipped" {{ old('status', $shipment->status) === 'shipped' ? 'selected' : '' }}>مشحون</option>
-                        </select>
-                    </div>
-
-                    <div>
-                        <label for="shipping_date">تاريخ الشحن <span class="text-danger">*</span></label>
-                        <input id="shipping_date" name="shipping_date" type="date" class="form-input" value="{{ old('shipping_date', $shipment->shipping_date->format('Y-m-d')) }}" required />
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
-                    <div>
-                        <label for="weight">الوزن (كغ)</label>
-                        <input id="weight" name="weight" type="text" step="0.01" class="form-input number-input" value="{{ old('weight', $shipment->weight) }}" placeholder="0.00" />
-                    </div>
-
-                    <div>
-                        <label for="container_size">حجم الحاوية (قياسها بالمترية)</label>
-                        <input id="container_size" name="container_size" type="text" class="form-input" value="{{ old('container_size', $shipment->container_size) }}" placeholder="مثال: 68.0 MCB" />
-                        <small class="text-white-dark">أدخل حجم الحاوية مع الوحدة، مثال: 68.0 MCB</small>
-                    </div>
-
-                    <div>
-                        <label for="carton_count">عدد الكراتين</label>
-                        <input id="carton_count" name="carton_count" type="text" class="form-input number-input" value="{{ old('carton_count', $shipment->carton_count) }}" placeholder="0" />
-                    </div>
-                </div>
+                @include('shipments._containers_and_policy')
 
                 <!-- حالات الشحنة -->
                 <div class="panel border border-primary/30 mb-5">

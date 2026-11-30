@@ -34,7 +34,8 @@ class CheckShipmentReceivedStatus extends Command
         // الحصول على الشحنات التي مر عليها 15 يوم بالضبط وحالة الاستلام غير محدثة
         $fifteenDaysAgo = Carbon::now()->subDays(15)->startOfDay();
 
-        $shipments = Shipment::whereDate('shipping_date', $fifteenDaysAgo)
+        $shipments = Shipment::with('containers')
+            ->whereDate('shipping_date', $fifteenDaysAgo)
             ->where('received_status', 'not_received')
             ->whereNull('received_date')
             ->get();
@@ -52,13 +53,13 @@ class CheckShipmentReceivedStatus extends Command
                     'notifiable_id' => $shipment->id,
                     'notifiable_type' => Shipment::class,
                     'type' => 'received_reminder',
-                    'message' => "تنبيه: مر 15 يوم على شحن الحاوية {$shipment->container_number}. يرجى تحديث حالة الاستلام.",
+                    'message' => "تنبيه: مر 15 يوم على شحن الحاوية {$shipment->container_numbers}. يرجى تحديث حالة الاستلام.",
                 ]);
 
                 // إرسال بريد إلكتروني
                 try {
                     $notification->sendEmail();
-                    $this->info("✅ تم إرسال إشعار للمستخدم {$user->name} بخصوص الشحنة {$shipment->container_number}");
+                    $this->info("✅ تم إرسال إشعار للمستخدم {$user->name} بخصوص الشحنة {$shipment->container_numbers}");
                 } catch (\Exception $e) {
                     $this->error("❌ فشل إرسال البريد للمستخدم {$user->name}: " . $e->getMessage());
                 }

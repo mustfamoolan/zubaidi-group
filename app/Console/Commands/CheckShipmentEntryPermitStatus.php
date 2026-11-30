@@ -34,7 +34,8 @@ class CheckShipmentEntryPermitStatus extends Command
         // الحصول على الشحنات التي مر عليها 30 يوم بالضبط وحالة تصريح الدخول غير محدثة
         $thirtyDaysAgo = Carbon::now()->subDays(30)->startOfDay();
 
-        $shipments = Shipment::whereDate('shipping_date', $thirtyDaysAgo)
+        $shipments = Shipment::with('containers')
+            ->whereDate('shipping_date', $thirtyDaysAgo)
             ->where('entry_permit_status', 'not_received')
             ->whereNull('entry_permit_date')
             ->get();
@@ -52,13 +53,13 @@ class CheckShipmentEntryPermitStatus extends Command
                     'notifiable_id' => $shipment->id,
                     'notifiable_type' => Shipment::class,
                     'type' => 'entry_permit_reminder',
-                    'message' => "تنبيه: مر 30 يوم على شحن الحاوية {$shipment->container_number}. يرجى تحديث حالة تصريح الدخول.",
+                    'message' => "تنبيه: مر 30 يوم على شحن الحاوية {$shipment->container_numbers}. يرجى تحديث حالة تصريح الدخول.",
                 ]);
 
                 // إرسال بريد إلكتروني
                 try {
                     $notification->sendEmail();
-                    $this->info("✅ تم إرسال إشعار للمستخدم {$user->name} بخصوص الشحنة {$shipment->container_number}");
+                    $this->info("✅ تم إرسال إشعار للمستخدم {$user->name} بخصوص الشحنة {$shipment->container_numbers}");
                 } catch (\Exception $e) {
                     $this->error("❌ فشل إرسال البريد للمستخدم {$user->name}: " . $e->getMessage());
                 }

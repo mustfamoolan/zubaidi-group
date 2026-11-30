@@ -15,7 +15,7 @@ class QuickUpdateController extends Controller
     public function index(Company $company)
     {
         $shipments = $company->shipments()
-            ->with('invoices')
+            ->with(['invoices', 'containers'])
             ->orderBy('shipping_date', 'desc')
             ->get();
 

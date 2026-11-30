@@ -245,7 +245,7 @@
                                     placeholder="ابحث واختر الشحنات...">
                                 @foreach($shipments as $shipment)
                                     <option value="{{ $shipment->id }}">
-                                        {{ $shipment->container_number }} - {{ $shipment->policy_number }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
+                                        بوليصة: {{ $shipment->policy_number }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
                                     </option>
                                 @endforeach
                             </select>
@@ -327,12 +327,17 @@
                 selectedRows: [],
                 items: [
                     @foreach($invoices as $invoice)
+                    @php
+                        $containerBadges = $invoice->shipments
+                            ? $invoice->shipments->flatMap(fn($sh) => $sh->resolvedContainers())->map(fn($c) => '<span class="badge bg-info/20 text-info">'.e($c->container_number).'</span>')->implode(' ')
+                            : '';
+                    @endphp
                     {
                         id: {{ $invoice->id }},
                         invoice: '{{ $invoice->invoice_number }}',
                         name: '{{ $invoice->beneficiary->name ?? $invoice->beneficiary_company }}',
                         bank: '{{ $invoice->bank->name ?? "غير محدد" }}',
-                        shipments: `{!! $invoice->shipments && $invoice->shipments->isNotEmpty() ? $invoice->shipments->map(fn($sh) => '<span class=\'badge bg-info/20 text-info\'>'.$sh->container_number.'</span>')->implode(' ') : '-' !!}`,
+                        shipments: @json($containerBadges ?: '-'),
                         date: '{{ $invoice->invoice_date->format("d M Y") }}',
                         amount: '{{ number_format($invoice->total_amount_iqd ?? $invoice->amount, 2) }}',
                         commission: '{{ number_format($invoice->bank_commission ?? 0, 2) }}',

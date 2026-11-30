@@ -36,6 +36,83 @@ class Shipment extends Model
     ];
 
     /**
+     * العلاقة مع الحاويات
+     */
+    public function containers()
+    {
+        return $this->hasMany(ShipmentContainer::class);
+    }
+
+    /**
+     * إرجاع قائمة الحاويات (مع التوافق مع البيانات القديمة في حال عدم وجود سجلات في جدول الحاويات)
+     */
+    public function resolvedContainers()
+    {
+        $this->loadMissing('containers');
+
+        if ($this->containers->isNotEmpty()) {
+            return $this->containers;
+        }
+
+        if (empty($this->container_number)) {
+            return collect();
+        }
+
+        return collect([
+            new ShipmentContainer([
+                'shipment_id' => $this->id,
+                'container_number' => $this->container_number,
+                'weight' => $this->weight,
+                'container_size' => $this->container_size,
+                'carton_count' => $this->carton_count,
+            ]),
+        ]);
+    }
+
+    /**
+     * أرقام الحاويات كنص واحد للعرض في الإشعارات والبحث
+     */
+    public function getContainerNumbersAttribute(): string
+    {
+        $numbers = $this->resolvedContainers()
+            ->pluck('container_number')
+            ->filter()
+            ->values();
+
+        return $numbers->isNotEmpty() ? $numbers->implode('، ') : ($this->container_number ?? '-');
+    }
+
+    /**
+     * إجمالي الوزن لجميع حاويات الشحنة
+     */
+    public function getTotalWeightAttribute(): ?float
+    {
+        $containers = $this->resolvedContainers();
+        $weights = $containers->pluck('weight')->filter(fn($w) => $w !== null && $w !== '');
+
+        if ($weights->isEmpty()) {
+            return $this->weight !== null ? (float) $this->weight : null;
+        }
+
+        return (float) $weights->sum();
+    }
+
+    /**
+     * إجمالي عدد الكراتين لجميع حاويات الشحنة
+     */
+    public function getTotalCartonCountAttribute(): ?int
+    {
+        $containers = $this->resolvedContainers();
+        $counts = $containers->pluck('carton_count')->filter(fn($c) => $c !== null && $c !== '');
+
+        if ($counts->isEmpty()) {
+            return $this->carton_count !== null ? (int) $this->carton_count : null;
+        }
+
+        return (int) $counts->sum();
+    }
+
+    /**
      * العلاقة مع الشركة
      */
     public function company()
@@ -70,9 +147,10 @@ class Shipment extends Model
 
         // إنشاء إشعار للمستخدم
         if ($userId) {
+            $containerText = $this->container_numbers;
             $message = $status === 'received'
-                ? "تم استلام الشحنة رقم {$this->container_number}"
-                : "لم يتم استلام الشحنة رقم {$this->container_number}";
+                ? "تم استلام الشحنة رقم {$containerText}"
+                : "لم يتم استلام الشحنة رقم {$containerText}";
 
             Notification::create([
                 'user_id' => $userId,
@@ -97,9 +175,10 @@ class Shipment extends Model
 
         // إنشاء إشعار للمستخدم
         if ($userId) {
+            $containerText = $this->container_numbers;
             $message = $status === 'entered'
-                ? "تم إدخال الشحنة رقم {$this->container_number}"
-                : "لم يتم إدخال الشحنة رقم {$this->container_number}";
+                ? "تم إدخال الشحنة رقم {$containerText}"
+                : "لم يتم إدخال الشحنة رقم {$containerText}";
 
             Notification::create([
                 'user_id' => $userId,
@@ -124,9 +203,10 @@ class Shipment extends Model
 
         // إنشاء إشعار للمستخدم
         if ($userId) {
+            $containerText = $this->container_numbers;
             $message = $status === 'received'
-                ? "تم استلام تصريح الدخول للشحنة رقم {$this->container_number}"
-                : "لم يتم استلام تصريح الدخول للشحنة رقم {$this->container_number}";
+                ? "تم استلام تصريح الدخول للشحنة رقم {$containerText}"
+                : "لم يتم استلام تصريح الدخول للشحنة رقم {$containerText}";
 
             Notification::create([
                 'user_id' => $userId,

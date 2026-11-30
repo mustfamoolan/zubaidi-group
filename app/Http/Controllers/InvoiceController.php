@@ -17,10 +17,10 @@ class InvoiceController extends Controller
      */
     public function index(Company $company)
     {
-        $invoices = $company->invoices()->with(['bank', 'shipments', 'beneficiary'])->orderBy('invoice_date', 'desc')->get();
+        $invoices = $company->invoices()->with(['bank', 'shipments.containers', 'beneficiary'])->orderBy('invoice_date', 'desc')->get();
         $banks = $company->banks;
         $beneficiaries = $company->beneficiaries()->orderBy('name')->get();
-        $shipments = $company->shipments()->orderBy('container_number')->get();
+        $shipments = $company->shipments()->with('containers')->orderBy('policy_number')->get();
         return view('invoices.index', compact('company', 'invoices', 'banks', 'beneficiaries', 'shipments'));
     }
 
@@ -30,7 +30,7 @@ class InvoiceController extends Controller
     public function create(Company $company)
     {
         $banks = $company->banks;
-        $shipments = $company->shipments;
+        $shipments = $company->shipments()->with('containers')->orderBy('policy_number')->get();
         $beneficiaries = $company->beneficiaries()->orderBy('name')->get();
         return view('invoices.create', compact('company', 'banks', 'shipments', 'beneficiaries'));
     }
@@ -114,7 +114,7 @@ class InvoiceController extends Controller
      */
     public function show(Company $company, Invoice $invoice)
     {
-        $invoice->load(['bank', 'shipments']);
+        $invoice->load(['bank', 'shipments.containers']);
         return view('invoices.show', compact('company', 'invoice'));
     }
 
@@ -124,7 +124,7 @@ class InvoiceController extends Controller
     public function edit(Company $company, Invoice $invoice)
     {
         $banks = $company->banks;
-        $shipments = $company->shipments;
+        $shipments = $company->shipments()->with('containers')->orderBy('policy_number')->get();
         $beneficiaries = $company->beneficiaries()->orderBy('name')->get();
         return view('invoices.edit', compact('company', 'invoice', 'banks', 'shipments', 'beneficiaries'));
     }
@@ -363,7 +363,7 @@ class InvoiceController extends Controller
      */
     public function viewPdf(Company $company, Invoice $invoice)
     {
-        $invoice->load(['bank', 'shipments', 'beneficiary']);
+        $invoice->load(['bank', 'shipments.containers', 'beneficiary']);
 
         // إنشاء PDF باستخدام TCPDF
         $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
@@ -481,28 +481,30 @@ class InvoiceController extends Controller
                     <th style="width: 10%;">عدد الكراتين</th>
                 </tr>';
 
-            foreach ($invoice->shipments as $index => $shipment) {
-                $containerSize = '';
-                if ($shipment->container_size === 'C') {
-                    $containerSize = '20 قدم';
-                } elseif ($shipment->container_size === 'B') {
-                    $containerSize = '40 قدم';
-                } elseif ($shipment->container_size === 'M') {
-                    $containerSize = '45 قدم';
-                } else {
-                    $containerSize = $shipment->container_size ?? 'غير محدد';
+            $rowIndex = 1;
+            foreach ($invoice->shipments as $shipment) {
+                $containers = $shipment->resolvedContainers();
+                if ($containers->isEmpty()) {
+                    $containers = collect([new \App\Models\ShipmentContainer([
+                        'container_number' => $shipment->container_number ?? '-',
+                        'weight' => $shipment->weight,
+                        'container_size' => $shipment->container_size,
+                        'carton_count' => $shipment->carton_count,
+                    ])]);
                 }
 
-                $html .= '
-                <tr>
-                    <td>' . ($index + 1) . '</td>
-                    <td>' . $shipment->container_number . '</td>
-                    <td>' . $shipment->policy_number . '</td>
-                    <td>' . ($shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون') . '</td>
-                    <td>' . ($shipment->weight ?? 'غير محدد') . '</td>
-                    <td>' . $containerSize . '</td>
-                    <td>' . ($shipment->carton_count ?? 'غير محدد') . '</td>
-                </tr>';
+                foreach ($containers as $container) {
+                    $html .= '
+                    <tr>
+                        <td>' . ($rowIndex++) . '</td>
+                        <td>' . e($container->container_number) . '</td>
+                        <td>' . e($shipment->policy_number) . '</td>
+                        <td>' . ($shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون') . '</td>
+                        <td>' . ($container->weight !== null ? $container->weight : 'غير محدد') . '</td>
+                        <td>' . e($container->formatted_size) . '</td>
+                        <td>' . ($container->carton_count !== null ? $container->carton_count : 'غير محدد') . '</td>
+                    </tr>';
+                }
             }
 
             $html .= '</table>';
@@ -523,7 +525,7 @@ class InvoiceController extends Controller
      */
     public function downloadPdf(Company $company, Invoice $invoice)
     {
-        $invoice->load(['bank', 'shipments', 'beneficiary']);
+        $invoice->load(['bank', 'shipments.containers', 'beneficiary']);
 
         // إنشاء PDF باستخدام TCPDF
         $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
@@ -604,7 +606,7 @@ class InvoiceController extends Controller
     public function printAll(Company $company)
     {
         $invoices = $company->invoices()
-            ->with(['bank', 'beneficiary', 'shipments'])
+            ->with(['bank', 'beneficiary', 'shipments.containers'])
             ->orderBy('invoice_date', 'desc')
             ->get();
 

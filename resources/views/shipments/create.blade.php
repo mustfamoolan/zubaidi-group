@@ -15,53 +15,10 @@
             </div>
         @endif
 
-        <form action="{{ route('companies.shipments.store', $company) }}" method="POST" enctype="multipart/form-data">
+        <form x-data="shipmentForm" @submit="handleSubmit($event)" action="{{ route('companies.shipments.store', $company) }}" method="POST" enctype="multipart/form-data">
             @csrf
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-                <div>
-                    <label for="container_number">رقم الحاوية <span class="text-danger">*</span></label>
-                    <input id="container_number" name="container_number" type="text" class="form-input" value="{{ old('container_number') }}" required />
-                </div>
-
-                <div>
-                    <label for="policy_number">رقم البوليصة <span class="text-danger">*</span></label>
-                    <input id="policy_number" name="policy_number" type="text" class="form-input" value="{{ old('policy_number') }}" required />
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-                <div>
-                    <label for="status">حالة الشحن <span class="text-danger">*</span></label>
-                    <select id="status" name="status" class="form-select" required>
-                        <option value="not_shipped" {{ old('status') === 'not_shipped' ? 'selected' : '' }}>غير مشحون</option>
-                        <option value="shipped" {{ old('status') === 'shipped' ? 'selected' : '' }}>مشحون</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label for="shipping_date">تاريخ الشحن <span class="text-danger">*</span></label>
-                    <input id="shipping_date" name="shipping_date" type="date" class="form-input" value="{{ old('shipping_date', date('Y-m-d')) }}" required />
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
-                <div>
-                    <label for="weight">الوزن (كغ)</label>
-                    <input id="weight" name="weight" type="text" step="0.01" class="form-input number-input" value="{{ old('weight') }}" placeholder="0.00" />
-                </div>
-
-                <div>
-                    <label for="container_size">حجم الحاوية (قياسها بالمترية)</label>
-                    <input id="container_size" name="container_size" type="text" class="form-input" value="{{ old('container_size') }}" placeholder="مثال: 68.0 MCB" />
-                    <small class="text-white-dark">أدخل حجم الحاوية مع الوحدة، مثال: 68.0 MCB</small>
-                </div>
-
-                <div>
-                    <label for="carton_count">عدد الكراتين</label>
-                    <input id="carton_count" name="carton_count" type="text" class="form-input number-input" value="{{ old('carton_count') }}" placeholder="0" />
-                </div>
-            </div>
+            @include('shipments._containers_and_policy')
 
             <div class="mb-5">
                 <label for="invoice_file">ملف الفاتورة (PDF, JPG, PNG - حتى 10MB)</label>

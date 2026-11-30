@@ -207,41 +207,50 @@
             </tr>
         </thead>
         <tbody>
-            @forelse($shipments as $index => $shipment)
-                <tr>
-                    <td>{{ $index + 1 }}</td>
-                    <td>{{ $shipment->container_number }}</td>
-                    <td>{{ $shipment->policy_number }}</td>
-                    <td>{{ $shipment->shipping_date->format('Y-m-d') }}</td>
-                    <td class="weight">{{ $shipment->weight ? number_format($shipment->weight, 2) : '-' }}</td>
-                    <td>{{ $shipment->container_size ?? '-' }}</td>
-                    <td>{{ $shipment->carton_count ?? '-' }}</td>
-                    <td>
-                        @if($shipment->status === 'shipped')
-                            <span class="status-shipped">مشحون</span>
-                        @else
-                            <span class="status-not-shipped">غير مشحون</span>
-                        @endif
-                    </td>
-                    <td>
-                        @if($shipment->received_status === 'received')
-                            <span class="status-received">مستلمة</span>
-                        @elseif($shipment->received_status === 'not_received')
-                            <span class="status-not-received">غير مستلمة</span>
-                        @else
-                            <span style="color: #666;">-</span>
-                        @endif
-                    </td>
-                    <td>
-                        @if($shipment->entry_permit_status === 'received')
-                            <span class="status-received">مستلمة</span>
-                        @elseif($shipment->entry_permit_status === 'not_received')
-                            <span class="status-not-received">غير مستلمة</span>
-                        @else
-                            <span style="color: #666;">-</span>
-                        @endif
-                    </td>
-                </tr>
+            @php $rowCounter = 1; @endphp
+            @forelse($shipments as $shipment)
+                @php
+                    $containers = $shipment->resolvedContainers();
+                    if ($containers->isEmpty()) {
+                        $containers = collect([new \App\Models\ShipmentContainer(['container_number' => $shipment->container_number ?? '-', 'weight' => $shipment->weight, 'container_size' => $shipment->container_size, 'carton_count' => $shipment->carton_count])]);
+                    }
+                @endphp
+                @foreach($containers as $container)
+                    <tr>
+                        <td>{{ $rowCounter++ }}</td>
+                        <td>{{ $container->container_number }}</td>
+                        <td>{{ $shipment->policy_number }}</td>
+                        <td>{{ $shipment->shipping_date->format('Y-m-d') }}</td>
+                        <td class="weight">{{ $container->weight !== null ? number_format($container->weight, 2) : '-' }}</td>
+                        <td>{{ $container->container_size ?? '-' }}</td>
+                        <td>{{ $container->carton_count ?? '-' }}</td>
+                        <td>
+                            @if($shipment->status === 'shipped')
+                                <span class="status-shipped">مشحون</span>
+                            @else
+                                <span class="status-not-shipped">غير مشحون</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($shipment->received_status === 'received')
+                                <span class="status-received">مستلمة</span>
+                            @elseif($shipment->received_status === 'not_received')
+                                <span class="status-not-received">غير مستلمة</span>
+                            @else
+                                <span style="color: #666;">-</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($shipment->entry_permit_status === 'received')
+                                <span class="status-received">مستلمة</span>
+                            @elseif($shipment->entry_permit_status === 'not_received')
+                                <span class="status-not-received">غير مستلمة</span>
+                            @else
+                                <span style="color: #666;">-</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
             @empty
                 <tr>
                     <td colspan="10" style="text-align: center; padding: 20px; color: #666;">لا توجد شحنات</td>

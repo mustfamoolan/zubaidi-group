@@ -6,8 +6,11 @@ use App\Models\Shipment;
 use App\Models\Company;
 use App\Models\Invoice;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ShipmentController extends Controller
 {
@@ -16,8 +19,53 @@ class ShipmentController extends Controller
      */
     public function index(Company $company)
     {
-        $shipments = $company->shipments()->with('invoices')->orderBy('shipping_date', 'desc')->get();
+        $shipments = $company->shipments()
+            ->with(['invoices', 'containers'])
+            ->orderBy('shipping_date', 'desc')
+            ->get();
         return view('shipments.index', compact('company', 'shipments'));
+    }
+
+    /**
+     * التحقق الفوري من عدم تكرار رقم البوليصة على مستوى النظام
+     */
+    public function checkPolicyNumber(Request $request)
+    {
+        $policyNumber = trim((string) $request->query('policy_number', ''));
+        $ignoreId = $request->query('ignore_id');
+
+        if ($policyNumber === '') {
+            return response()->json([
+                'exists' => false,
+                'shipment' => null,
+            ]);
+        }
+
+        $existing = Shipment::with(['company', 'containers'])
+            ->where('policy_number', $policyNumber)
+            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
+            ->first();
+
+        if (!$existing) {
+            return response()->json([
+                'exists' => false,
+                'shipment' => null,
+            ]);
+        }
+
+        return response()->json([
+            'exists' => true,
+            'shipment' => [
+                'id' => $existing->id,
+                'policy_number' => $existing->policy_number,
+                'company_name' => $existing->company->name ?? 'غير محدد',
+                'shipping_date' => $existing->shipping_date ? $existing->shipping_date->format('Y-m-d') : null,
+                'container_numbers' => $existing->container_numbers,
+                'url' => $existing->company_id
+                    ? route('companies.shipments.show', [$existing->company_id, $existing->id])
+                    : null,
+            ],
+        ]);
     }
 
     /**
@@ -34,41 +82,41 @@ class ShipmentController extends Controller
      */
     public function store(Request $request, Company $company)
     {
-        $request->validate([
-            'status' => 'required|in:shipped,not_shipped',
-            'container_number' => 'required|string|max:255',
-            'policy_number' => 'required|string|max:255',
-            'invoice_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
-            'weight' => 'nullable|numeric|min:0',
-            'container_size' => 'nullable|string|max:255',
-            'carton_count' => 'nullable|integer|min:0',
-            'shipping_date' => 'required|date',
-            'invoices' => 'nullable|array',
-            'invoices.*' => 'exists:invoices,id',
-        ]);
+        $this->normalizeShipmentRequest($request);
+        $validated = $this->validateShipmentRequest($request);
 
-        $data = $request->except('invoice_file', 'invoices');
+        $containers = $validated['containers'];
+        $summary = $this->buildSummaryFields($containers);
+
+        $data = array_merge([
+            'status' => $validated['status'],
+            'policy_number' => $validated['policy_number'],
+            'shipping_date' => $validated['shipping_date'],
+        ], $summary);
 
         // رفع ملف الفاتورة
         if ($request->hasFile('invoice_file')) {
             $data['invoice_file'] = $request->file('invoice_file')->store('shipments', 'public');
         }
 
-        $shipment = $company->shipments()->create($data);
+        DB::transaction(function () use ($company, $data, $containers, $request) {
+            $shipment = $company->shipments()->create($data);
+            $shipment->containers()->createMany($containers);
 
-        // ربط الشحنة بالفواتير
-        if ($request->has('invoices')) {
-            $shipment->invoices()->attach($request->invoices);
+            // ربط الشحنة بالفواتير
+            if ($request->has('invoices')) {
+                $shipment->invoices()->attach($request->invoices);
 
-            // تحديث حالة الفواتير المرتبطة
-            $newInvoiceStatus = $request->status === 'shipped' ? 'shipped' : 'not_shipped';
+                // تحديث حالة الفواتير المرتبطة
+                $newInvoiceStatus = $request->status === 'shipped' ? 'shipped' : 'not_shipped';
 
-            foreach ($shipment->invoices as $invoice) {
-                $invoice->update([
-                    'shipping_status' => $newInvoiceStatus,
-                ]);
+                foreach ($shipment->invoices as $invoice) {
+                    $invoice->update([
+                        'shipping_status' => $newInvoiceStatus,
+                    ]);
+                }
             }
-        }
+        });
 
         return redirect()->route('companies.shipments.index', $company)
             ->with('success', 'تم إنشاء الشحنة بنجاح');
@@ -79,10 +127,10 @@ class ShipmentController extends Controller
      */
     public function show(Company $company, Shipment $shipment)
     {
-        $shipment->load('invoices');
+        $shipment->load(['invoices', 'containers']);
 
         // جلب الفواتير التي ليست مرتبطة بأي شحنة
-        $company->load(['invoices' => function($query) {
+        $company->load(['invoices' => function ($query) {
             $query->whereDoesntHave('shipments');
         }]);
 
@@ -94,6 +142,7 @@ class ShipmentController extends Controller
      */
     public function edit(Company $company, Shipment $shipment)
     {
+        $shipment->load(['invoices', 'containers']);
         $invoices = $company->invoices;
         return view('shipments.edit', compact('company', 'shipment', 'invoices'));
     }
@@ -103,24 +152,27 @@ class ShipmentController extends Controller
      */
     public function update(Request $request, Company $company, Shipment $shipment)
     {
-        $request->validate([
-            'status' => 'required|in:shipped,not_shipped',
-            'container_number' => 'required|string|max:255',
-            'policy_number' => 'required|string|max:255',
-            'invoice_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
-            'weight' => 'nullable|numeric|min:0',
-            'container_size' => 'nullable|string|max:255',
-            'carton_count' => 'nullable|integer|min:0',
-            'shipping_date' => 'required|date',
-            'received_status' => 'nullable|in:received,not_received',
-            'entry_status' => 'nullable|in:entered,not_entered',
-            'entry_permit_status' => 'nullable|in:received,not_received',
-            'invoices' => 'nullable|array',
-            'invoices.*' => 'exists:invoices,id',
-            'delete_invoice_file' => 'nullable|boolean',
-        ]);
+        $this->normalizeShipmentRequest($request);
+        $validated = $this->validateShipmentRequest($request, $shipment);
 
-        $data = $request->except('invoice_file', 'invoices', 'delete_invoice_file');
+        $containers = $validated['containers'];
+        $summary = $this->buildSummaryFields($containers);
+
+        $data = array_merge([
+            'status' => $validated['status'],
+            'policy_number' => $validated['policy_number'],
+            'shipping_date' => $validated['shipping_date'],
+        ], $summary);
+
+        if ($request->filled('received_status')) {
+            $data['received_status'] = $validated['received_status'];
+        }
+        if ($request->filled('entry_status')) {
+            $data['entry_status'] = $validated['entry_status'];
+        }
+        if ($request->filled('entry_permit_status')) {
+            $data['entry_permit_status'] = $validated['entry_permit_status'];
+        }
 
         // حذف الملف إذا تم طلب ذلك
         if ($request->delete_invoice_file && $shipment->invoice_file) {
@@ -143,41 +195,140 @@ class ShipmentController extends Controller
         $oldEntryStatus = $shipment->entry_status;
         $oldEntryPermitStatus = $shipment->entry_permit_status;
 
-        $shipment->update($data);
+        DB::transaction(function () use ($shipment, $data, $containers, $request, $oldStatus, $oldReceivedStatus, $oldEntryStatus, $oldEntryPermitStatus) {
+            $shipment->update($data);
 
-        // تحديث حالة الفواتير المرتبطة إذا تغيرت حالة الشحن
-        if ($request->has('status') && $request->status !== $oldStatus) {
-            $newInvoiceStatus = $request->status === 'shipped' ? 'shipped' : 'not_shipped';
+            $shipment->containers()->delete();
+            $shipment->containers()->createMany($containers);
 
-            foreach ($shipment->invoices as $invoice) {
-                $invoice->update([
-                    'shipping_status' => $newInvoiceStatus,
-                ]);
+            // تحديث ربط الشحنة بالفواتير
+            if ($request->has('invoices')) {
+                $shipment->invoices()->sync($request->invoices);
+            } else {
+                $shipment->invoices()->detach();
             }
-        }
 
-        // إنشاء إشعارات إذا تم تغيير الحالات
-        if ($request->has('received_status') && $request->received_status !== $oldReceivedStatus) {
-            $shipment->updateReceivedStatus($request->received_status, Auth::id());
-        }
+            // تحديث حالة الفواتير المرتبطة إذا تغيرت حالة الشحن
+            if ($request->has('status') && $request->status !== $oldStatus) {
+                $newInvoiceStatus = $request->status === 'shipped' ? 'shipped' : 'not_shipped';
 
-        if ($request->has('entry_status') && $request->entry_status !== $oldEntryStatus) {
-            $shipment->updateEntryStatus($request->entry_status, Auth::id());
-        }
+                foreach ($shipment->invoices()->get() as $invoice) {
+                    $invoice->update([
+                        'shipping_status' => $newInvoiceStatus,
+                    ]);
+                }
+            }
 
-        if ($request->has('entry_permit_status') && $request->entry_permit_status !== $oldEntryPermitStatus) {
-            $shipment->updateEntryPermitStatus($request->entry_permit_status, Auth::id());
-        }
+            // إنشاء إشعارات إذا تم تغيير الحالات
+            if ($request->has('received_status') && $request->received_status !== $oldReceivedStatus) {
+                $shipment->updateReceivedStatus($request->received_status, Auth::id());
+            }
 
-        // تحديث ربط الشحنة بالفواتير
-        if ($request->has('invoices')) {
-            $shipment->invoices()->sync($request->invoices);
-        } else {
-            $shipment->invoices()->detach();
-        }
+            if ($request->has('entry_status') && $request->entry_status !== $oldEntryStatus) {
+                $shipment->updateEntryStatus($request->entry_status, Auth::id());
+            }
+
+            if ($request->has('entry_permit_status') && $request->entry_permit_status !== $oldEntryPermitStatus) {
+                $shipment->updateEntryPermitStatus($request->entry_permit_status, Auth::id());
+            }
+        });
 
         return redirect()->route('companies.shipments.index', $company)
             ->with('success', 'تم تحديث الشحنة بنجاح');
+    }
+
+    /**
+     * تنظيف مدخلات الشحنة والحاويات قبل التحقق
+     */
+    private function normalizeShipmentRequest(Request $request): void
+    {
+        if ($request->has('policy_number')) {
+            $request->merge([
+                'policy_number' => trim((string) $request->input('policy_number')),
+            ]);
+        }
+
+        if (is_array($request->input('containers'))) {
+            $cleaned = [];
+            foreach ($request->input('containers') as $container) {
+                $weight = isset($container['weight']) ? str_replace(',', '', trim((string) $container['weight'])) : null;
+                $cartonCount = isset($container['carton_count']) ? str_replace(',', '', trim((string) $container['carton_count'])) : null;
+                $containerSize = isset($container['container_size']) ? trim((string) $container['container_size']) : null;
+                $containerNumber = isset($container['container_number']) ? trim((string) $container['container_number']) : '';
+
+                $cleaned[] = [
+                    'container_number' => $containerNumber,
+                    'weight' => $weight === '' ? null : $weight,
+                    'container_size' => $containerSize === '' ? null : $containerSize,
+                    'carton_count' => $cartonCount === '' ? null : $cartonCount,
+                ];
+            }
+            $request->merge(['containers' => array_values($cleaned)]);
+        }
+    }
+
+    /**
+     * التحقق من صحة بيانات الشحنة والحاويات
+     */
+    private function validateShipmentRequest(Request $request, ?Shipment $shipment = null): array
+    {
+        $rules = [
+            'status' => 'required|in:shipped,not_shipped',
+            'policy_number' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('shipments', 'policy_number')->ignore($shipment?->id),
+            ],
+            'invoice_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            'shipping_date' => 'required|date',
+            'invoices' => 'nullable|array',
+            'invoices.*' => 'exists:invoices,id',
+            'containers' => 'required|array|min:1',
+            'containers.*.container_number' => 'required|string|max:255',
+            'containers.*.weight' => 'nullable|numeric|min:0',
+            'containers.*.container_size' => 'nullable|string|max:100',
+            'containers.*.carton_count' => 'nullable|integer|min:0',
+        ];
+
+        if ($shipment !== null) {
+            $rules['received_status'] = 'nullable|in:received,not_received';
+            $rules['entry_status'] = 'nullable|in:entered,not_entered';
+            $rules['entry_permit_status'] = 'nullable|in:received,not_received';
+            $rules['delete_invoice_file'] = 'nullable|boolean';
+        }
+
+        $messages = [
+            'policy_number.required' => 'يرجى إدخال رقم البوليصة.',
+            'policy_number.unique' => 'رقم البوليصة مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم البوليصة.',
+            'containers.required' => 'يجب إضافة حاوية واحدة على الأقل.',
+            'containers.min' => 'يجب إضافة حاوية واحدة على الأقل.',
+            'containers.*.container_number.required' => 'يرجى إدخال رقم الحاوية لكل حاوية.',
+            'containers.*.weight.numeric' => 'الوزن يجب أن يكون رقماً صحيحاً.',
+            'containers.*.weight.min' => 'الوزن لا يمكن أن يكون أقل من صفر.',
+            'containers.*.carton_count.integer' => 'عدد الكراتين يجب أن يكون عدداً صحيحاً.',
+            'containers.*.carton_count.min' => 'عدد الكراتين لا يمكن أن يكون أقل من صفر.',
+        ];
+
+        return $request->validate($rules, $messages);
+    }
+
+    /**
+     * تجهيز الحقول الملخصة في جدول الشحنات للتوافق العكسي
+     */
+    private function buildSummaryFields(array $containers): array
+    {
+        $numbers = collect($containers)->pluck('container_number')->filter()->values();
+        $weights = collect($containers)->pluck('weight')->filter(fn ($w) => $w !== null && $w !== '');
+        $sizes = collect($containers)->pluck('container_size')->filter()->values();
+        $cartons = collect($containers)->pluck('carton_count')->filter(fn ($c) => $c !== null && $c !== '');
+
+        return [
+            'container_number' => Str::limit($numbers->implode(', '), 250, '...'),
+            'weight' => $weights->isNotEmpty() ? $weights->sum() : null,
+            'container_size' => $sizes->count() === 1 ? $sizes->first() : ($sizes->isNotEmpty() ? Str::limit($sizes->implode(' / '), 100, '...') : null),
+            'carton_count' => $cartons->isNotEmpty() ? (int) $cartons->sum() : null,
+        ];
     }
 
     /**
@@ -271,6 +422,7 @@ class ShipmentController extends Controller
     public function printAll(Company $company)
     {
         $shipments = $company->shipments()
+            ->with('containers')
             ->orderBy('shipping_date', 'desc')
             ->get();
 

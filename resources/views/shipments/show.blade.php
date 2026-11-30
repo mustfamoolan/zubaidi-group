@@ -1,8 +1,11 @@
+@php
+    $containers = $shipment->resolvedContainers();
+@endphp
 <x-layout.company :company="$company">
     <div class="space-y-6" x-data>
         <!-- الأزرار العلوية -->
         <div class="flex items-center justify-between flex-wrap gap-4">
-            <h2 class="text-xl font-semibold">تفاصيل الشحنة: {{ $shipment->container_number }}</h2>
+            <h2 class="text-xl font-semibold">تفاصيل الشحنة - بوليصة: {{ $shipment->policy_number }}</h2>
             <div class="flex gap-2">
                 <a href="{{ route('companies.shipments.index', $company) }}" class="btn btn-outline-secondary">
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ltr:mr-2 rtl:ml-2" viewBox="0 0 20 20" fill="currentColor">
@@ -37,13 +40,13 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">رقم الحاوية</h6>
-                    <p class="text-lg font-bold">{{ $shipment->container_number }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">رقم البوليصة</h6>
+                    <p class="text-lg font-bold">{{ $shipment->policy_number }}</p>
                 </div>
 
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">رقم البوليصة</h6>
-                    <p class="text-lg font-bold">{{ $shipment->policy_number }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">عدد الحاويات</h6>
+                    <p class="text-lg font-bold">{{ $containers->count() }}</p>
                 </div>
 
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
@@ -63,22 +66,53 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">الوزن</h6>
-                    <p class="text-lg font-bold">{{ $shipment->weight ? number_format($shipment->weight, 2) . ' كغ' : '-' }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">إجمالي الوزن</h6>
+                    <p class="text-lg font-bold">{{ $shipment->total_weight !== null ? number_format($shipment->total_weight, 2) . ' كغ' : '-' }}</p>
                 </div>
 
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">حجم الحاوية</h6>
-                    <p class="text-lg font-bold">{{ $shipment->container_size ?? '-' }}</p>
-                </div>
-
-                <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">عدد الكراتين</h6>
-                    <p class="text-lg font-bold">{{ $shipment->carton_count ?? '-' }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">إجمالي عدد الكراتين</h6>
+                    <p class="text-lg font-bold">{{ $shipment->total_carton_count !== null ? $shipment->total_carton_count : '-' }}</p>
                 </div>
             </div>
+        </div>
+
+        <!-- جدول الحاويات التابعة للشحنة -->
+        <div class="panel">
+            <div class="mb-5 flex items-center justify-between">
+                <h5 class="font-semibold text-lg dark:text-white-light">الحاويات ({{ $containers->count() }})</h5>
+            </div>
+
+            @if($containers->isNotEmpty())
+                <div class="table-responsive">
+                    <table class="table-hover">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>رقم الحاوية</th>
+                                <th>الوزن (كغ)</th>
+                                <th>حجم الحاوية</th>
+                                <th>عدد الكراتين</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($containers as $index => $container)
+                                <tr>
+                                    <td>{{ $index + 1 }}</td>
+                                    <td class="font-semibold">{{ $container->container_number }}</td>
+                                    <td>{{ $container->weight !== null ? number_format($container->weight, 2) . ' كغ' : '-' }}</td>
+                                    <td>{{ $container->container_size ?? '-' }}</td>
+                                    <td>{{ $container->carton_count !== null ? $container->carton_count : '-' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @else
+                <p class="text-white-dark">لا توجد حاويات مسجلة لهذه الشحنة.</p>
+            @endif
         </div>
 
         <!-- حالات الشحنة -->

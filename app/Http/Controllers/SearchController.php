@@ -49,18 +49,22 @@ class SearchController extends Controller
                 });
 
             // البحث في الشحنات
-            $results['shipments'] = Shipment::where('company_id', $companyId)
+            $results['shipments'] = Shipment::with('containers')
+                ->where('company_id', $companyId)
                 ->where(function($q) use ($query) {
                     $q->where('container_number', 'LIKE', "%{$query}%")
-                      ->orWhere('policy_number', 'LIKE', "%{$query}%");
+                      ->orWhere('policy_number', 'LIKE', "%{$query}%")
+                      ->orWhereHas('containers', function($sub) use ($query) {
+                          $sub->where('container_number', 'LIKE', "%{$query}%");
+                      });
                 })
                 ->limit(5)
                 ->get()
                 ->map(function($shipment) use ($companyId) {
                     return [
                         'id' => $shipment->id,
-                        'title' => "شحنة #{$shipment->container_number}",
-                        'subtitle' => "البوليصة: {$shipment->policy_number}",
+                        'title' => "شحنة بوليصة #{$shipment->policy_number}",
+                        'subtitle' => "الحاويات: {$shipment->container_numbers}",
                         'url' => route('companies.shipments.show', [$companyId, $shipment->id]),
                         'type' => 'shipment'
                     ];

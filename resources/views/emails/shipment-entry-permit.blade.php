@@ -6,7 +6,7 @@
 {{ $notification->message }}
 
 ## تفاصيل الشحنة:
-- **رقم الحاوية:** {{ $shipment->container_number }}
+- **رقم الحاوية:** {{ $shipment->container_numbers }}
 - **رقم البوليصة:** {{ $shipment->policy_number }}
 - **تاريخ الشحن:** {{ $shipment->shipping_date->format('d M Y') }}
 - **حالة تصريح الدخول:** {{ $shipment->entry_permit_status === 'received' ? 'مستلم ✅' : 'غير مستلم ❌' }}

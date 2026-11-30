@@ -359,32 +359,36 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($invoice->shipments as $index => $shipment)
-                    <tr>
-                        <td>{{ $index + 1 }}</td>
-                        <td>{{ $shipment->container_number }}</td>
-                        <td>{{ $shipment->policy_number }}</td>
-                        <td>
-                            @if($shipment->status === 'shipped')
-                                مشحون
-                            @else
-                                غير مشحون
-                            @endif
-                        </td>
-                        <td>{{ $shipment->weight ?? 'غير محدد' }}</td>
-                        <td>
-                            @if($shipment->container_size === 'C')
-                                20 قدم
-                            @elseif($shipment->container_size === 'B')
-                                40 قدم
-                            @elseif($shipment->container_size === 'M')
-                                45 قدم
-                            @else
-                                {{ $shipment->container_size ?? 'غير محدد' }}
-                            @endif
-                        </td>
-                        <td>{{ $shipment->carton_count ?? 'غير محدد' }}</td>
-                    </tr>
+                    @php $rowIndex = 1; @endphp
+                    @foreach($invoice->shipments as $shipment)
+                        @php
+                            $containers = $shipment->resolvedContainers();
+                            if ($containers->isEmpty()) {
+                                $containers = collect([new \App\Models\ShipmentContainer([
+                                    'container_number' => $shipment->container_number ?? '-',
+                                    'weight' => $shipment->weight,
+                                    'container_size' => $shipment->container_size,
+                                    'carton_count' => $shipment->carton_count,
+                                ])]);
+                            }
+                        @endphp
+                        @foreach($containers as $container)
+                        <tr>
+                            <td>{{ $rowIndex++ }}</td>
+                            <td>{{ $container->container_number }}</td>
+                            <td>{{ $shipment->policy_number }}</td>
+                            <td>
+                                @if($shipment->status === 'shipped')
+                                    مشحون
+                                @else
+                                    غير مشحون
+                                @endif
+                            </td>
+                            <td>{{ $container->weight ?? 'غير محدد' }}</td>
+                            <td>{{ $container->formatted_size }}</td>
+                            <td>{{ $container->carton_count ?? 'غير محدد' }}</td>
+                        </tr>
+                        @endforeach
                     @endforeach
                 </tbody>
             </table>

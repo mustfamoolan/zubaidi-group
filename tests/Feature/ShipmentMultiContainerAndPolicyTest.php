@@ -1,0 +1,404 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Bank;
+use App\Models\Beneficiary;
+use App\Models\Company;
+use App\Models\Invoice;
+use App\Models\Shipment;
+use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+class ShipmentMultiContainerAndPolicyTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('database.default', 'sqlite');
+        config()->set('database.connections.sqlite.database', ':memory:');
+        DB::purge('sqlite');
+        DB::reconnect('sqlite');
+
+        $this->createBaseSchema();
+
+        $migration = require database_path('migrations/2026_11_30_000001_create_shipment_containers_table.php');
+        $migration->up();
+    }
+
+    private function createBaseSchema(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('password');
+            $table->unsignedBigInteger('role_id')->nullable();
+            $table->unsignedBigInteger('company_id')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        Schema::create('companies', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('image')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('banks', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->onDelete('cascade');
+            $table->string('name');
+            $table->decimal('opening_balance', 15, 2)->default(0);
+            $table->decimal('current_balance', 15, 2)->default(0);
+            $table->string('currency')->default('IQD');
+            $table->timestamps();
+        });
+
+        Schema::create('bank_transactions', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('bank_id')->constrained()->onDelete('cascade');
+            $table->string('type');
+            $table->decimal('amount', 15, 2);
+            $table->text('description')->nullable();
+            $table->unsignedBigInteger('reference_id')->nullable();
+            $table->string('reference_type')->nullable();
+            $table->date('date');
+            $table->timestamps();
+        });
+
+        Schema::create('beneficiaries', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->onDelete('cascade');
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        Schema::create('invoices', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->onDelete('cascade');
+            $table->string('invoice_number')->unique();
+            $table->decimal('amount_usd', 15, 2)->nullable();
+            $table->decimal('exchange_rate', 15, 2)->nullable();
+            $table->decimal('bank_commission', 15, 2)->default(0);
+            $table->decimal('total_amount_iqd', 15, 2)->nullable();
+            $table->decimal('amount', 15, 2)->default(0);
+            $table->foreignId('bank_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('beneficiary_id')->nullable()->constrained()->nullOnDelete();
+            $table->date('invoice_date');
+            $table->string('beneficiary_company')->nullable();
+            $table->string('status')->default('paid');
+            $table->string('shipping_status')->default('not_shipped');
+            $table->timestamp('last_shipping_notification_sent_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('shipments', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->onDelete('cascade');
+            $table->string('status')->default('not_shipped');
+            $table->string('container_number');
+            $table->string('policy_number');
+            $table->string('invoice_file')->nullable();
+            $table->decimal('weight', 10, 2)->nullable();
+            $table->string('container_size', 100)->nullable();
+            $table->integer('carton_count')->nullable();
+            $table->date('shipping_date');
+            $table->string('received_status')->default('not_received');
+            $table->date('received_date')->nullable();
+            $table->string('entry_status')->default('not_entered');
+            $table->date('entry_date')->nullable();
+            $table->string('entry_permit_status')->default('not_received');
+            $table->date('entry_permit_date')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('invoice_shipment', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('invoice_id')->constrained()->onDelete('cascade');
+            $table->foreignId('shipment_id')->constrained()->onDelete('cascade');
+            $table->timestamps();
+            $table->unique(['invoice_id', 'shipment_id']);
+        });
+
+        Schema::create('notifications', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('user_id')->constrained()->onDelete('cascade');
+            $table->unsignedBigInteger('notifiable_id');
+            $table->string('notifiable_type');
+            $table->string('type');
+            $table->text('message');
+            $table->timestamp('read_at')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function test_migration_backfills_legacy_shipments_into_containers_table(): void
+    {
+        $company = Company::create(['name' => 'شركة قديمة']);
+
+        $legacyId = DB::table('shipments')->insertGetId([
+            'company_id' => $company->id,
+            'status' => 'shipped',
+            'container_number' => 'CONT-LEGACY-1',
+            'policy_number' => 'POL-LEGACY-1',
+            'weight' => 1200.50,
+            'container_size' => '68.0 MCB',
+            'carton_count' => 300,
+            'shipping_date' => '2026-01-10',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Re-run migration up logic cleanly on fresh table to simulate existing data before migration
+        Schema::dropIfExists('shipment_containers');
+        Schema::table('shipments', function (Blueprint $table) {
+            $table->dropIndex(['policy_number']);
+        });
+        $migration = require database_path('migrations/2026_11_30_000001_create_shipment_containers_table.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('shipment_containers', [
+            'shipment_id' => $legacyId,
+            'container_number' => 'CONT-LEGACY-1',
+            'weight' => 1200.50,
+            'container_size' => '68.0 MCB',
+            'carton_count' => 300,
+        ]);
+    }
+
+    public function test_can_create_and_update_shipment_with_multiple_containers(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $company = Company::create(['name' => 'شركة الزبيدي']);
+
+        $response = $this->actingAs($user)->post(route('companies.shipments.store', $company), [
+            'policy_number' => 'POL-1001',
+            'status' => 'shipped',
+            'shipping_date' => '2026-11-30',
+            'containers' => [
+                [
+                    'container_number' => 'CONT-A1',
+                    'weight' => '1500.50',
+                    'container_size' => '68.0 MCB',
+                    'carton_count' => '250',
+                ],
+                [
+                    'container_number' => 'CONT-A2',
+                    'weight' => '2100.25',
+                    'container_size' => '40 قدم',
+                    'carton_count' => '400',
+                ],
+            ],
+        ]);
+
+        $response->assertRedirect(route('companies.shipments.index', $company));
+
+        $shipment = Shipment::with('containers')->where('policy_number', 'POL-1001')->firstOrFail();
+        $this->assertCount(2, $shipment->containers);
+        $this->assertEquals('CONT-A1', $shipment->containers[0]->container_number);
+        $this->assertEquals('1500.50', $shipment->containers[0]->weight);
+        $this->assertEquals('68.0 MCB', $shipment->containers[0]->container_size);
+        $this->assertEquals(250, $shipment->containers[0]->carton_count);
+        $this->assertEquals('CONT-A2', $shipment->containers[1]->container_number);
+        $this->assertEquals('2100.25', $shipment->containers[1]->weight);
+        $this->assertEquals(400, $shipment->containers[1]->carton_count);
+
+        // Update shipment: remove one container, add another
+        $updateResponse = $this->actingAs($user)->put(route('companies.shipments.update', [$company, $shipment]), [
+            'policy_number' => 'POL-1001',
+            'status' => 'shipped',
+            'shipping_date' => '2026-11-30',
+            'containers' => [
+                [
+                    'container_number' => 'CONT-A1-UPDATED',
+                    'weight' => '1600',
+                    'container_size' => '70 MCB',
+                    'carton_count' => '260',
+                ],
+                [
+                    'container_number' => 'CONT-A3',
+                    'weight' => '900',
+                    'container_size' => '20 قدم',
+                    'carton_count' => '120',
+                ],
+            ],
+        ]);
+
+        $updateResponse->assertRedirect(route('companies.shipments.index', $company));
+        $shipment->refresh()->load('containers');
+        $this->assertCount(2, $shipment->containers);
+        $this->assertEquals(['CONT-A1-UPDATED', 'CONT-A3'], $shipment->containers->pluck('container_number')->toArray());
+    }
+
+    public function test_policy_number_cannot_be_duplicated_across_all_companies_and_live_check_detects_it(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester2@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $companyA = Company::create(['name' => 'الشركة الأولى']);
+        $companyB = Company::create(['name' => 'الشركة الثانية']);
+
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
+            'policy_number' => 'POL-UNIQUE-99',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-11-30',
+            'containers' => [
+                ['container_number' => 'CONT-1', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+            ],
+        ])->assertRedirect();
+
+        $existingShipment = Shipment::where('policy_number', 'POL-UNIQUE-99')->firstOrFail();
+
+        // Attempt duplicate in a DIFFERENT company
+        $dupResponse = $this->actingAs($user)->post(route('companies.shipments.store', $companyB), [
+            'policy_number' => 'POL-UNIQUE-99',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-11-30',
+            'containers' => [
+                ['container_number' => 'CONT-2', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
+            ],
+        ]);
+        $dupResponse->assertSessionHasErrors('policy_number');
+        $this->assertEquals(1, Shipment::where('policy_number', 'POL-UNIQUE-99')->count());
+
+        // Live check endpoint detects duplicate
+        $checkResponse = $this->actingAs($user)->getJson(route('shipments.check-policy-number', [
+            'policy_number' => 'POL-UNIQUE-99',
+        ]));
+        $checkResponse->assertOk()->assertJson([
+            'exists' => true,
+            'shipment' => [
+                'id' => $existingShipment->id,
+                'policy_number' => 'POL-UNIQUE-99',
+                'company_name' => 'الشركة الأولى',
+            ],
+        ]);
+
+        // Live check ignores current shipment when editing
+        $ignoreSelfResponse = $this->actingAs($user)->getJson(route('shipments.check-policy-number', [
+            'policy_number' => 'POL-UNIQUE-99',
+            'ignore_id' => $existingShipment->id,
+        ]));
+        $ignoreSelfResponse->assertOk()->assertJson([
+            'exists' => false,
+            'shipment' => null,
+        ]);
+    }
+
+    public function test_invoice_views_pdf_and_global_search_display_all_containers_separately(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester3@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $company = Company::create(['name' => 'شركة الاختبار']);
+        $bank = Bank::create([
+            'company_id' => $company->id,
+            'name' => 'مصرف الرافدين',
+            'opening_balance' => 10000000,
+            'current_balance' => 10000000,
+            'currency' => 'IQD',
+        ]);
+        $beneficiary = Beneficiary::create([
+            'company_id' => $company->id,
+            'name' => 'شركة المستفيد',
+        ]);
+
+        $this->actingAs($user)->post(route('companies.shipments.store', $company), [
+            'policy_number' => 'POL-INV-55',
+            'status' => 'shipped',
+            'shipping_date' => '2026-11-30',
+            'containers' => [
+                ['container_number' => 'CONT-SEP-1', 'weight' => '500', 'container_size' => '30 MCB', 'carton_count' => '50'],
+                ['container_number' => 'CONT-SEP-2', 'weight' => '750', 'container_size' => '45 MCB', 'carton_count' => '75'],
+            ],
+        ]);
+        $shipment = Shipment::where('policy_number', 'POL-INV-55')->firstOrFail();
+
+        $this->actingAs($user)->post(route('companies.invoices.store', $company), [
+            'invoice_number' => 'INV-555',
+            'amount_usd' => '1000',
+            'exchange_rate' => '1500',
+            'bank_commission' => '0',
+            'bank_id' => $bank->id,
+            'invoice_date' => '2026-11-30',
+            'beneficiary_id' => $beneficiary->id,
+            'shipping_status' => 'shipped',
+            'shipments' => [$shipment->id],
+        ])->assertRedirect();
+
+        $invoice = Invoice::where('invoice_number', 'INV-555')->firstOrFail();
+        $bank->refresh();
+        $this->assertEquals(8500000.00, (float) $bank->current_balance);
+
+        // Check invoice show, index, edit, and shipment views display both containers separately
+        $showInv = $this->actingAs($user)->get(route('companies.invoices.show', [$company, $invoice]));
+        $showInv->assertOk();
+        $showInv->assertSee('CONT-SEP-1', false);
+        $showInv->assertSee('CONT-SEP-2', false);
+        $showInv->assertSee('POL-INV-55', false);
+
+        $indexInv = $this->actingAs($user)->get(route('companies.invoices.index', $company));
+        $indexInv->assertOk();
+        $indexInv->assertSee('CONT-SEP-1', false);
+        $indexInv->assertSee('CONT-SEP-2', false);
+
+        $editInv = $this->actingAs($user)->get(route('companies.invoices.edit', [$company, $invoice]));
+        $editInv->assertOk();
+        $editInv->assertSee('POL-INV-55', false);
+
+        // Verify PDF blade view & TCPDF endpoint render all containers separately
+        $pdfBladeHtml = view('invoices.pdf', [
+            'company' => $company,
+            'invoice' => $invoice->load(['bank', 'shipments.containers', 'beneficiary']),
+        ])->render();
+        $this->assertStringContainsString('CONT-SEP-1', $pdfBladeHtml);
+        $this->assertStringContainsString('CONT-SEP-2', $pdfBladeHtml);
+
+        $pdfResponse = $this->actingAs($user)->get(route('companies.invoices.pdf', [$company, $invoice]));
+        $pdfResponse->assertOk();
+
+        // Check shipment create, edit, index, show, print-all, quick-update
+        $this->actingAs($user)->get(route('companies.shipments.create', $company))->assertOk();
+        $this->actingAs($user)->get(route('companies.shipments.edit', [$company, $shipment]))->assertOk()
+            ->assertSee('CONT-SEP-1', false)
+            ->assertSee('CONT-SEP-2', false);
+        $this->actingAs($user)->get(route('companies.shipments.index', $company))->assertOk()
+            ->assertSee('CONT-SEP-1', false)
+            ->assertSee('CONT-SEP-2', false);
+        $this->actingAs($user)->get(route('companies.shipments.print-all', $company))->assertOk()
+            ->assertSee('CONT-SEP-1', false)
+            ->assertSee('CONT-SEP-2', false);
+        $this->actingAs($user)->get(route('companies.shipments.quick-update', $company))->assertOk()
+            ->assertSee('CONT-SEP-1', false)
+            ->assertSee('CONT-SEP-2', false);
+
+        $showShip = $this->actingAs($user)->get(route('companies.shipments.show', [$company, $shipment]));
+        $showShip->assertOk();
+        $showShip->assertSee('CONT-SEP-1', false);
+        $showShip->assertSee('CONT-SEP-2', false);
+
+        // Check global search finds shipment by second container number
+        $search = $this->actingAs($user)
+            ->withSession(['last_company_id' => $company->id])
+            ->getJson(route('search.global', ['q' => 'CONT-SEP-2']));
+        $search->assertOk();
+        $search->assertJsonFragment([
+            'title' => 'شحنة بوليصة #POL-INV-55',
+        ]);
+    }
+}

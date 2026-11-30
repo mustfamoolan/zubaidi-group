@@ -162,12 +162,14 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <template x-for="item in items" :key="item.id">
+                        <template x-for="item in items" :key="item.row_key">
                             <tr>
                                 <td x-text="item.id"></td>
                                 <td x-text="item.container_number"></td>
-                                <td x-text="item.status"></td>
+                                <td x-text="item.policy_number"></td>
+                                <td x-html="item.status"></td>
                                 <td x-text="item.weight"></td>
+                                <td x-text="item.container_size"></td>
                                 <td x-text="item.carton_count"></td>
                             </tr>
                         </template>
@@ -263,14 +265,31 @@
         document.addEventListener("alpine:init", () => {
             Alpine.data('invoicePreview', () => ({
                 items: [
-                    @foreach($invoice->shipments as $index => $shipment)
-                    {
-                        id: {{ $index + 1 }},
-                        container_number: '{{ $shipment->container_number }}',
-                        status: '<span class="badge badge-outline-{{ $shipment->status === "shipped" ? "success" : "warning" }}">{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}</span>',
-                        weight: '{{ $shipment->weight }} كغ',
-                        carton_count: '{{ $shipment->carton_count }} كرتون',
-                    },
+                    @php $rowIndex = 1; @endphp
+                    @foreach($invoice->shipments as $shipment)
+                        @php
+                            $containers = $shipment->resolvedContainers();
+                            if ($containers->isEmpty()) {
+                                $containers = collect([new \App\Models\ShipmentContainer([
+                                    'container_number' => $shipment->container_number ?? '-',
+                                    'weight' => $shipment->weight,
+                                    'container_size' => $shipment->container_size,
+                                    'carton_count' => $shipment->carton_count,
+                                ])]);
+                            }
+                        @endphp
+                        @foreach($containers as $container)
+                        {
+                            row_key: '{{ $shipment->id }}-{{ $loop->index }}',
+                            id: {{ $rowIndex++ }},
+                            container_number: @json($container->container_number),
+                            policy_number: @json($shipment->policy_number),
+                            status: '<span class="badge badge-outline-{{ $shipment->status === "shipped" ? "success" : "warning" }}">{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}</span>',
+                            weight: @json($container->weight !== null ? $container->weight . ' كغ' : 'غير محدد'),
+                            container_size: @json($container->formatted_size),
+                            carton_count: @json($container->carton_count !== null ? $container->carton_count . ' كرتون' : 'غير محدد'),
+                        },
+                        @endforeach
                     @endforeach
                 ],
                 columns: [
@@ -283,12 +302,20 @@
                         label: 'رقم الحاوية'
                     },
                     {
+                        key: 'policy_number',
+                        label: 'رقم البوليصة'
+                    },
+                    {
                         key: 'status',
                         label: 'الحالة'
                     },
                     {
                         key: 'weight',
                         label: 'الوزن'
+                    },
+                    {
+                        key: 'container_size',
+                        label: 'حجم الحاوية'
                     },
                     {
                         key: 'carton_count',
