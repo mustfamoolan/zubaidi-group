@@ -167,9 +167,6 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         $migration = require database_path('migrations/2026_11_30_000001_create_shipment_containers_table.php');
         $migration->up();
 
-        $migration2 = require database_path('migrations/2026_12_16_000001_add_extra_policy_numbers_to_shipments_table.php');
-        $migration2->up();
-
         $this->assertDatabaseHas('shipment_containers', [
             'shipment_id' => $legacyId,
             'container_number' => 'CONT-LEGACY-1',
