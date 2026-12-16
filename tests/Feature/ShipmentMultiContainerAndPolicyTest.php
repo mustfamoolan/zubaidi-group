@@ -31,6 +31,9 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
 
         $migration2 = require database_path('migrations/2026_12_16_000001_add_extra_policy_numbers_to_shipments_table.php');
         $migration2->up();
+
+        $migration3 = require database_path('migrations/2026_12_16_000002_add_extra_shipping_dates_to_shipments_table.php');
+        $migration3->up();
     }
 
     private function createBaseSchema(): void
@@ -426,13 +429,15 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
             ],
         ])->assertSessionHasErrors('policy_number_2');
 
-        // Create shipment with 3 policy numbers
+        // Create shipment with 3 policy numbers and per-policy shipping dates
         $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
             'policy_number' => 'POL-1',
             'policy_number_2' => 'POL-2',
             'policy_number_3' => 'POL-3',
             'status' => 'shipped',
             'shipping_date' => '2026-12-16',
+            'shipping_date_2' => '2026-12-18',
+            'shipping_date_3' => '2026-12-20',
             'containers' => [
                 ['container_number' => 'C-10', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
             ],
@@ -442,6 +447,11 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         $this->assertEquals('POL-2', $shipment->policy_number_2);
         $this->assertEquals('POL-3', $shipment->policy_number_3);
         $this->assertEquals(['POL-1', 'POL-2', 'POL-3'], $shipment->policy_numbers);
+        $this->assertEquals('2026-12-16', $shipment->shipping_date->format('Y-m-d'));
+        $this->assertEquals('2026-12-18', $shipment->shipping_date_2->format('Y-m-d'));
+        $this->assertEquals('2026-12-20', $shipment->shipping_date_3->format('Y-m-d'));
+        $this->assertEquals('2026-12-16 / 2026-12-18 / 2026-12-20', $shipment->shipping_dates_display);
+        $this->assertCount(3, $shipment->policies_with_dates);
 
         // Live check detects POL-2 and POL-3 in another shipment
         $this->actingAs($user)->getJson(route('shipments.check-policy-number', ['policy_number' => 'POL-3']))
@@ -465,22 +475,159 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
             ],
         ])->assertSessionHasErrors('policy_number_2');
 
-        // Views & global search show and find POL-2 / POL-3
+        // Views & global search show and find POL-2 / POL-3 and their shipping dates
         $this->actingAs($user)->get(route('companies.shipments.show', [$companyA, $shipment]))
             ->assertOk()
             ->assertSee('POL-1', false)
             ->assertSee('POL-2', false)
-            ->assertSee('POL-3', false);
+            ->assertSee('POL-3', false)
+            ->assertSee('2026-12-18', false)
+            ->assertSee('2026-12-20', false);
+
+        $this->actingAs($user)->get(route('companies.shipments.index', $companyA))
+            ->assertOk()
+            ->assertSee('2026-12-16 \/ 2026-12-18 \/ 2026-12-20', false);
 
         $this->actingAs($user)->get(route('companies.shipments.edit', [$companyA, $shipment]))
             ->assertOk()
             ->assertSee('POL-2', false)
-            ->assertSee('POL-3', false);
+            ->assertSee('POL-3', false)
+            ->assertSee('2026-12-18', false)
+            ->assertSee('2026-12-20', false);
+
+        $this->actingAs($user)->get(route('companies.shipments.print-all', $companyA))
+            ->assertOk()
+            ->assertSee('2026-12-16 / 2026-12-18 / 2026-12-20', false);
 
         $this->actingAs($user)
             ->withSession(['last_company_id' => $companyA->id])
             ->getJson(route('search.global', ['q' => 'POL-3']))
             ->assertOk()
             ->assertJsonFragment(['id' => $shipment->id]);
+
+        // Updating shipment keeps unique extra policies/dates and clears removed policy + its date
+        $this->actingAs($user)->put(route('companies.shipments.update', [$companyA, $shipment]), [
+            'policy_number' => 'POL-1',
+            'policy_number_2' => 'POL-2-UPD',
+            'policy_number_3' => '',
+            'status' => 'shipped',
+            'shipping_date' => '2026-12-16',
+            'shipping_date_2' => '2026-12-19',
+            'shipping_date_3' => '2026-12-22',
+            'containers' => [
+                ['container_number' => 'C-10', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
+            ],
+        ])->assertRedirect();
+
+        $shipment->refresh();
+        $this->assertEquals('POL-2-UPD', $shipment->policy_number_2);
+        $this->assertNull($shipment->policy_number_3);
+        $this->assertEquals('2026-12-19', $shipment->shipping_date_2->format('Y-m-d'));
+        $this->assertNull($shipment->shipping_date_3);
+    }
+
+    public function test_invoices_already_linked_to_another_shipment_are_hidden_and_blocked(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester5@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $company = Company::create(['name' => 'شركة الفحص']);
+
+        $linkedInvoice = Invoice::create([
+            'company_id' => $company->id,
+            'invoice_number' => 'INV-LINKED-1',
+            'amount_usd' => 1000,
+            'exchange_rate' => 1500,
+            'total_amount_iqd' => 1500000,
+            'amount' => 1500000,
+            'invoice_date' => '2026-12-01',
+            'beneficiary_company' => 'شركة مستفيدة 1',
+            'status' => 'paid',
+            'shipping_status' => 'shipped',
+        ]);
+
+        $freeInvoice = Invoice::create([
+            'company_id' => $company->id,
+            'invoice_number' => 'INV-FREE-2',
+            'amount_usd' => 2000,
+            'exchange_rate' => 1500,
+            'total_amount_iqd' => 3000000,
+            'amount' => 3000000,
+            'invoice_date' => '2026-12-02',
+            'beneficiary_company' => 'شركة مستفيدة 2',
+            'status' => 'paid',
+            'shipping_status' => 'not_shipped',
+        ]);
+
+        // Create Shipment 1 linked to INV-LINKED-1
+        $this->actingAs($user)->post(route('companies.shipments.store', $company), [
+            'policy_number' => 'POL-SH1',
+            'status' => 'shipped',
+            'shipping_date' => '2026-12-16',
+            'invoices' => [$linkedInvoice->id],
+            'containers' => [
+                ['container_number' => 'C-100', 'weight' => '100', 'container_size' => '40', 'carton_count' => '10'],
+            ],
+        ])->assertRedirect();
+
+        $shipment1 = Shipment::where('policy_number', 'POL-SH1')->firstOrFail();
+
+        // Create Shipment form must show INV-FREE-2 and hide INV-LINKED-1
+        $this->actingAs($user)->get(route('companies.shipments.create', $company))
+            ->assertOk()
+            ->assertSee('INV-FREE-2')
+            ->assertDontSee('INV-LINKED-1');
+
+        // Direct store attempt with INV-LINKED-1 must fail validation
+        $this->actingAs($user)->post(route('companies.shipments.store', $company), [
+            'policy_number' => 'POL-SH2',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'invoices' => [$linkedInvoice->id],
+            'containers' => [
+                ['container_number' => 'C-200', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+            ],
+        ])->assertSessionHasErrors('invoices');
+
+        $this->assertDatabaseMissing('shipments', ['policy_number' => 'POL-SH2']);
+
+        // Create Shipment 2 with INV-FREE-2
+        $this->actingAs($user)->post(route('companies.shipments.store', $company), [
+            'policy_number' => 'POL-SH2',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'invoices' => [$freeInvoice->id],
+            'containers' => [
+                ['container_number' => 'C-200', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+            ],
+        ])->assertRedirect();
+
+        $shipment2 = Shipment::where('policy_number', 'POL-SH2')->firstOrFail();
+
+        // Edit Shipment 1 shows INV-LINKED-1 (its own) and hides INV-FREE-2 (linked to Shipment 2)
+        $this->actingAs($user)->get(route('companies.shipments.edit', [$company, $shipment1]))
+            ->assertOk()
+            ->assertSee('INV-LINKED-1')
+            ->assertDontSee('INV-FREE-2');
+
+        // Direct update of Shipment 2 with INV-LINKED-1 must fail validation
+        $this->actingAs($user)->put(route('companies.shipments.update', [$company, $shipment2]), [
+            'policy_number' => 'POL-SH2',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'invoices' => [$linkedInvoice->id],
+            'containers' => [
+                ['container_number' => 'C-200', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+            ],
+        ])->assertSessionHasErrors('invoices');
+
+        // Direct attachInvoice on Shipment 2 with INV-LINKED-1 must fail validation
+        $this->actingAs($user)->post(route('companies.shipments.attach-invoice', [$company, $shipment2]), [
+            'invoice_id' => $linkedInvoice->id,
+        ])->assertSessionHasErrors('invoice_id');
+
+        $this->assertCount(1, $linkedInvoice->fresh()->shipments);
     }
 }

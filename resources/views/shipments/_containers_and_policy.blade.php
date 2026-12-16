@@ -1,14 +1,21 @@
 @php
     $p1 = old('policy_number', isset($shipment) ? ($shipment->policy_number ?? '') : '');
-    $p2 = old('policy_number_2', isset($shipment) ? ($shipment->policy_number_2 ?? '') : '');
-    $p3 = old('policy_number_3', isset($shipment) ? ($shipment->policy_number_3 ?? '') : '');
+    $d1 = old('shipping_date', isset($shipment) && $shipment->shipping_date ? $shipment->shipping_date->format('Y-m-d') : date('Y-m-d'));
 
-    $initialPolicies = [$p1];
-    if (trim((string) $p2) !== '' || trim((string) $p3) !== '') {
-        $initialPolicies[] = $p2;
+    $p2 = old('policy_number_2', isset($shipment) ? ($shipment->policy_number_2 ?? '') : '');
+    $d2 = old('shipping_date_2', isset($shipment) && $shipment->shipping_date_2 ? $shipment->shipping_date_2->format('Y-m-d') : '');
+
+    $p3 = old('policy_number_3', isset($shipment) ? ($shipment->policy_number_3 ?? '') : '');
+    $d3 = old('shipping_date_3', isset($shipment) && $shipment->shipping_date_3 ? $shipment->shipping_date_3->format('Y-m-d') : '');
+
+    $initialPolicies = [
+        ['value' => $p1, 'date' => $d1],
+    ];
+    if (trim((string) $p2) !== '' || trim((string) $d2) !== '' || trim((string) $p3) !== '' || trim((string) $d3) !== '') {
+        $initialPolicies[] = ['value' => $p2, 'date' => $d2];
     }
-    if (trim((string) $p3) !== '') {
-        $initialPolicies[] = $p3;
+    if (trim((string) $p3) !== '' || trim((string) $d3) !== '') {
+        $initialPolicies[] = ['value' => $p3, 'date' => $d3];
     }
 
     $initialContainers = old('containers');
@@ -35,12 +42,12 @@
     $ignoreShipmentId = isset($shipment) ? $shipment->id : null;
 @endphp
 
-<!-- قسم أرقام البوليصات (حتى 3 بوليصات) -->
+<!-- قسم أرقام البوليصات وتواريخ الشحن (حتى 3 بوليصات) -->
 <div class="panel border border-primary/30 mb-5">
     <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
-            <h6 class="font-semibold text-base">أرقام البوليصات (<span x-text="policies.length"></span> / 3)</h6>
-            <small class="text-white-dark">البوليصة الأولى هي الرئيسية للربط، ويمكنك إضافة حتى 3 بوليصات لنفس الشحنة</small>
+            <h6 class="font-semibold text-base">أرقام البوليصات وتواريخ الشحن (<span x-text="policies.length"></span> / 3)</h6>
+            <small class="text-white-dark">البوليصة الأولى هي الرئيسية للربط، ويمكنك إضافة حتى 3 بوليصات مع تاريخ شحن خاص بكل بوليصة</small>
         </div>
         <button type="button"
                 x-show="policies.length < 3"
@@ -53,14 +60,13 @@
         </button>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <template x-for="(policy, pIndex) in policies" :key="pIndex">
-            <div>
-                <div class="flex items-center justify-between mb-1">
-                    <label :for="policyFieldName(pIndex)" class="mb-0">
-                        <span x-text="pIndex === 0 ? 'رقم البوليصة 1 (الأساسية)' : 'رقم البوليصة ' + (pIndex + 1) + ' (اختياري)'"></span>
-                        <span x-show="pIndex === 0" class="text-danger">*</span>
-                    </label>
+            <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded-lg p-3.5 bg-[#fafafa] dark:bg-[#121c2c] space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-sm text-primary"
+                          x-text="pIndex === 0 ? 'البوليصة 1 (الأساسية)' : 'البوليصة ' + (pIndex + 1) + ' (اختياري)'">
+                    </span>
                     <button type="button"
                             x-show="pIndex > 0"
                             @click="removePolicy(pIndex)"
@@ -69,41 +75,58 @@
                     </button>
                 </div>
 
-                <input :id="policyFieldName(pIndex)"
-                       :name="policyFieldName(pIndex)"
-                       type="text"
-                       class="form-input"
-                       :class="{ 'border-danger text-danger focus:border-danger': policy.exists || policy.localDuplicate }"
-                       x-model="policy.value"
-                       @input.debounce.400ms="checkAllPolicies(pIndex)"
-                       @blur="checkAllPolicies(pIndex)"
-                       :required="pIndex === 0" />
+                <div>
+                    <label :for="policyFieldName(pIndex)">
+                        رقم البوليصة <span x-show="pIndex === 0" class="text-danger">*</span>
+                    </label>
+                    <input :id="policyFieldName(pIndex)"
+                           :name="policyFieldName(pIndex)"
+                           type="text"
+                           class="form-input"
+                           :class="{ 'border-danger text-danger focus:border-danger': policy.exists || policy.localDuplicate }"
+                           x-model="policy.value"
+                           @input.debounce.400ms="checkAllPolicies(pIndex)"
+                           @blur="checkAllPolicies(pIndex)"
+                           :required="pIndex === 0" />
 
-                <div x-show="policy.checking" class="text-xs text-info mt-1" style="display: none;">
-                    جاري التحقق من رقم البوليصة...
-                </div>
-
-                <div x-show="policy.localDuplicate"
-                     class="mt-2 p-2 rounded border border-danger bg-danger-light text-danger text-xs"
-                     style="display: none;">
-                    <strong>تنبيه:</strong> رقم البوليصة مكرر في حقل آخر ضمن نفس الشحنة!
-                </div>
-
-                <div x-show="!policy.localDuplicate && policy.exists"
-                     class="mt-2 p-2.5 rounded border border-danger bg-danger-light text-danger text-xs"
-                     style="display: none;">
-                    <div class="font-bold mb-1">تنبيه: رقم البوليصة موجود مسبقاً في شحنة أخرى!</div>
-                    <div x-show="policy.duplicateShipment">
-                        <span>الشركة: <strong x-text="policy.duplicateShipment?.company_name"></strong></span>
-                        <span class="mx-1">|</span>
-                        <span>التاريخ: <strong x-text="policy.duplicateShipment?.shipping_date || '-'"></strong></span>
-                        <div class="mt-0.5">الحاويات: <strong x-text="policy.duplicateShipment?.container_numbers || '-'"></strong></div>
-                        <template x-if="policy.duplicateShipment?.url">
-                            <a :href="policy.duplicateShipment.url" target="_blank" class="underline font-semibold inline-block mt-1">
-                                عرض الشحنة المسجلة
-                            </a>
-                        </template>
+                    <div x-show="policy.checking" class="text-xs text-info mt-1" style="display: none;">
+                        جاري التحقق من رقم البوليصة...
                     </div>
+
+                    <div x-show="policy.localDuplicate"
+                         class="mt-2 p-2 rounded border border-danger bg-danger-light text-danger text-xs"
+                         style="display: none;">
+                        <strong>تنبيه:</strong> رقم البوليصة مكرر في حقل آخر ضمن نفس الشحنة!
+                    </div>
+
+                    <div x-show="!policy.localDuplicate && policy.exists"
+                         class="mt-2 p-2.5 rounded border border-danger bg-danger-light text-danger text-xs"
+                         style="display: none;">
+                        <div class="font-bold mb-1">تنبيه: رقم البوليصة موجود مسبقاً في شحنة أخرى!</div>
+                        <div x-show="policy.duplicateShipment">
+                            <span>الشركة: <strong x-text="policy.duplicateShipment?.company_name"></strong></span>
+                            <span class="mx-1">|</span>
+                            <span>التاريخ: <strong x-text="policy.duplicateShipment?.shipping_date || '-'"></strong></span>
+                            <div class="mt-0.5">الحاويات: <strong x-text="policy.duplicateShipment?.container_numbers || '-'"></strong></div>
+                            <template x-if="policy.duplicateShipment?.url">
+                                <a :href="policy.duplicateShipment.url" target="_blank" class="underline font-semibold inline-block mt-1">
+                                    عرض الشحنة المسجلة
+                                </a>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label :for="shippingDateFieldName(pIndex)">
+                        تاريخ الشحن <span x-show="pIndex === 0" class="text-danger">*</span>
+                    </label>
+                    <input :id="shippingDateFieldName(pIndex)"
+                           :name="shippingDateFieldName(pIndex)"
+                           type="date"
+                           class="form-input"
+                           x-model="policy.date"
+                           :required="pIndex === 0" />
                 </div>
             </div>
         </template>
@@ -117,16 +140,6 @@
             <option value="not_shipped" {{ old('status', $shipment->status ?? 'not_shipped') === 'not_shipped' ? 'selected' : '' }}>غير مشحون</option>
             <option value="shipped" {{ old('status', $shipment->status ?? 'not_shipped') === 'shipped' ? 'selected' : '' }}>مشحون</option>
         </select>
-    </div>
-
-    <div>
-        <label for="shipping_date">تاريخ الشحن <span class="text-danger">*</span></label>
-        <input id="shipping_date"
-               name="shipping_date"
-               type="date"
-               class="form-input"
-               value="{{ old('shipping_date', isset($shipment) ? $shipment->shipping_date->format('Y-m-d') : date('Y-m-d')) }}"
-               required />
     </div>
 </div>
 
@@ -213,8 +226,9 @@
 
 <script>
     document.addEventListener('alpine:init', () => {
-        const makePolicyState = (val = '') => ({
+        const makePolicyState = (val = '', date = '') => ({
             value: val || '',
+            date: date || '',
             checking: false,
             exists: false,
             localDuplicate: false,
@@ -223,7 +237,7 @@
         });
 
         Alpine.data('shipmentForm', () => ({
-            policies: @json($initialPolicies).map(v => makePolicyState(v)),
+            policies: @json($initialPolicies).map(p => makePolicyState(p.value, p.date)),
             ignoreId: @json($ignoreShipmentId),
             containers: @json($initialContainers),
 
@@ -242,9 +256,15 @@
                 return 'policy_number_3';
             },
 
+            shippingDateFieldName(index) {
+                if (index === 0) return 'shipping_date';
+                if (index === 1) return 'shipping_date_2';
+                return 'shipping_date_3';
+            },
+
             addPolicy() {
                 if (this.policies.length < 3) {
-                    this.policies.push(makePolicyState(''));
+                    this.policies.push(makePolicyState('', ''));
                 }
             },
 

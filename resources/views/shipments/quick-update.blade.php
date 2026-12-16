@@ -104,7 +104,7 @@
                                             <span class="text-muted">لا توجد فاتورة</span>
                                         @endif
                                     </td>
-                                    <td>{{ $shipment->shipping_date->format('d M Y') }}</td>
+                                    <td>{{ $shipment->shipping_dates_display }}</td>
                                     <td>
                                         <span class="badge {{ $shipment->status === 'shipped' ? 'badge-outline-success' : 'badge-outline-warning' }}">
                                             {{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }}
@@ -170,7 +170,7 @@
                                             <span class="text-muted">لا توجد فاتورة</span>
                                         @endif
                                     </td>
-                                    <td>{{ $shipment->shipping_date->format('d M Y') }}</td>
+                                    <td>{{ $shipment->shipping_dates_display }}</td>
                                     <td>
                                         <span class="badge {{ $shipment->received_status === 'received' ? 'badge-outline-success' : 'badge-outline-danger' }}">
                                             {{ $shipment->received_status === 'received' ? 'مستلمة' : 'غير مستلمة' }}
@@ -243,7 +243,7 @@
                                             <span class="text-muted">لا توجد فاتورة</span>
                                         @endif
                                     </td>
-                                    <td>{{ $shipment->shipping_date->format('d M Y') }}</td>
+                                    <td>{{ $shipment->shipping_dates_display }}</td>
                                     <td>
                                         <span class="badge {{ $shipment->entry_status === 'entered' ? 'badge-outline-success' : 'badge-outline-danger' }}">
                                             {{ $shipment->entry_status === 'entered' ? 'داخلة' : 'غير داخلة' }}
@@ -316,7 +316,7 @@
                                             <span class="text-muted">لا توجد فاتورة</span>
                                         @endif
                                     </td>
-                                    <td>{{ $shipment->shipping_date->format('d M Y') }}</td>
+                                    <td>{{ $shipment->shipping_dates_display }}</td>
                                     <td>
                                         <span class="badge {{ $shipment->entry_permit_status === 'received' ? 'badge-outline-success' : 'badge-outline-warning' }}">
                                             {{ $shipment->entry_permit_status === 'received' ? 'مستلم' : 'غير مستلم' }}

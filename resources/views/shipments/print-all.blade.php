@@ -220,7 +220,7 @@
                         <td>{{ $rowCounter++ }}</td>
                         <td>{{ $container->container_number }}</td>
                         <td>{{ $shipment->policy_numbers_display }}</td>
-                        <td>{{ $shipment->shipping_date->format('Y-m-d') }}</td>
+                        <td>{{ $shipment->shipping_dates_display }}</td>
                         <td class="weight">{{ $container->weight !== null ? number_format($container->weight, 2) : '-' }}</td>
                         <td>{{ $container->container_size ?? '-' }}</td>
                         <td>{{ $container->carton_count ?? '-' }}</td>

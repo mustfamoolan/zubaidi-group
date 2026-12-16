@@ -85,7 +85,9 @@ class ShipmentController extends Controller
      */
     public function create(Company $company)
     {
-        $invoices = $company->invoices;
+        $invoices = $company->invoices()
+            ->whereDoesntHave('shipments')
+            ->get();
         return view('shipments.create', compact('company', 'invoices'));
     }
 
@@ -106,6 +108,8 @@ class ShipmentController extends Controller
             'policy_number_2' => $validated['policy_number_2'] ?? null,
             'policy_number_3' => $validated['policy_number_3'] ?? null,
             'shipping_date' => $validated['shipping_date'],
+            'shipping_date_2' => $validated['shipping_date_2'] ?? null,
+            'shipping_date_3' => $validated['shipping_date_3'] ?? null,
         ], $summary);
 
         // رفع ملف الفاتورة
@@ -113,16 +117,17 @@ class ShipmentController extends Controller
             $data['invoice_file'] = $request->file('invoice_file')->store('shipments', 'public');
         }
 
-        DB::transaction(function () use ($company, $data, $containers, $request) {
+        DB::transaction(function () use ($company, $data, $containers, $validated) {
             $shipment = $company->shipments()->create($data);
             $shipment->containers()->createMany($containers);
 
             // ربط الشحنة بالفواتير
-            if ($request->has('invoices')) {
-                $shipment->invoices()->attach($request->invoices);
+            $invoiceIds = array_values(array_unique(array_filter($validated['invoices'] ?? [])));
+            if (!empty($invoiceIds)) {
+                $shipment->invoices()->attach($invoiceIds);
 
                 // تحديث حالة الفواتير المرتبطة
-                $newInvoiceStatus = $request->status === 'shipped' ? 'shipped' : 'not_shipped';
+                $newInvoiceStatus = $validated['status'] === 'shipped' ? 'shipped' : 'not_shipped';
 
                 foreach ($shipment->invoices as $invoice) {
                     $invoice->update([
@@ -157,7 +162,11 @@ class ShipmentController extends Controller
     public function edit(Company $company, Shipment $shipment)
     {
         $shipment->load(['invoices', 'containers']);
-        $invoices = $company->invoices;
+        $invoices = $company->invoices()
+            ->whereDoesntHave('shipments', function ($query) use ($shipment) {
+                $query->where('shipments.id', '!=', $shipment->id);
+            })
+            ->get();
         return view('shipments.edit', compact('company', 'shipment', 'invoices'));
     }
 
@@ -178,6 +187,8 @@ class ShipmentController extends Controller
             'policy_number_2' => $validated['policy_number_2'] ?? null,
             'policy_number_3' => $validated['policy_number_3'] ?? null,
             'shipping_date' => $validated['shipping_date'],
+            'shipping_date_2' => $validated['shipping_date_2'] ?? null,
+            'shipping_date_3' => $validated['shipping_date_3'] ?? null,
         ], $summary);
 
         if ($request->filled('received_status')) {
@@ -211,15 +222,16 @@ class ShipmentController extends Controller
         $oldEntryStatus = $shipment->entry_status;
         $oldEntryPermitStatus = $shipment->entry_permit_status;
 
-        DB::transaction(function () use ($shipment, $data, $containers, $request, $oldStatus, $oldReceivedStatus, $oldEntryStatus, $oldEntryPermitStatus) {
+        DB::transaction(function () use ($shipment, $data, $containers, $request, $validated, $oldStatus, $oldReceivedStatus, $oldEntryStatus, $oldEntryPermitStatus) {
             $shipment->update($data);
 
             $shipment->containers()->delete();
             $shipment->containers()->createMany($containers);
 
             // تحديث ربط الشحنة بالفواتير
-            if ($request->has('invoices')) {
-                $shipment->invoices()->sync($request->invoices);
+            $invoiceIds = array_values(array_unique(array_filter($validated['invoices'] ?? [])));
+            if (!empty($invoiceIds)) {
+                $shipment->invoices()->sync($invoiceIds);
             } else {
                 $shipment->invoices()->detach();
             }
@@ -262,10 +274,15 @@ class ShipmentController extends Controller
         $policy2 = trim((string) $request->input('policy_number_2', ''));
         $policy3 = trim((string) $request->input('policy_number_3', ''));
 
+        $date2 = trim((string) $request->input('shipping_date_2', ''));
+        $date3 = trim((string) $request->input('shipping_date_3', ''));
+
         $request->merge([
             'policy_number' => $policy1,
             'policy_number_2' => $policy2 === '' ? null : $policy2,
             'policy_number_3' => $policy3 === '' ? null : $policy3,
+            'shipping_date_2' => $policy2 === '' || $date2 === '' ? null : $date2,
+            'shipping_date_3' => $policy3 === '' || $date3 === '' ? null : $date3,
         ]);
 
         if (is_array($request->input('containers'))) {
@@ -299,6 +316,8 @@ class ShipmentController extends Controller
             'policy_number_3' => ['nullable', 'string', 'max:255'],
             'invoice_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             'shipping_date' => 'required|date',
+            'shipping_date_2' => 'nullable|date',
+            'shipping_date_3' => 'nullable|date',
             'invoices' => 'nullable|array',
             'invoices.*' => 'exists:invoices,id',
             'containers' => 'required|array|min:1',
@@ -349,6 +368,30 @@ class ShipmentController extends Controller
 
                 if ($this->findExistingByPolicyNumber($value, $shipment?->id)) {
                     $validator->errors()->add($field, "رقم البوليصة ({$value}) مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم البوليصة.");
+                }
+            }
+
+            $selectedInvoiceIds = collect($request->input('invoices', []))
+                ->filter(fn ($id) => $id !== null && $id !== '')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values();
+
+            if ($selectedInvoiceIds->isNotEmpty()) {
+                $alreadyLinked = Invoice::whereIn('id', $selectedInvoiceIds)
+                    ->whereHas('shipments', function ($query) use ($shipment) {
+                        if ($shipment !== null) {
+                            $query->where('shipments.id', '!=', $shipment->id);
+                        }
+                    })
+                    ->pluck('invoice_number');
+
+                if ($alreadyLinked->isNotEmpty()) {
+                    $list = $alreadyLinked->map(fn ($num) => "#{$num}")->implode('، ');
+                    $validator->errors()->add(
+                        'invoices',
+                        "لا يمكن ربط شحنتين بنفس الفاتورة. الفواتير التالية مرتبطة بشحنة أخرى بالفعل: {$list}"
+                    );
                 }
             }
         });
@@ -444,16 +487,25 @@ class ShipmentController extends Controller
             'invoice_id' => 'required|exists:invoices,id',
         ]);
 
-        $shipment->invoices()->attach($request->invoice_id);
+        $invoice = $company->invoices()->findOrFail($request->invoice_id);
 
-        // تحديث حالة الفاتورة المرتبطة لتتطابق مع حالة الشحنة
-        $invoice = Invoice::find($request->invoice_id);
-        if ($invoice) {
-            $newInvoiceStatus = $shipment->status === 'shipped' ? 'shipped' : 'not_shipped';
-            $invoice->update([
-                'shipping_status' => $newInvoiceStatus,
+        $linkedElsewhere = $invoice->shipments()
+            ->where('shipments.id', '!=', $shipment->id)
+            ->exists();
+
+        if ($linkedElsewhere) {
+            return redirect()->back()->withErrors([
+                'invoice_id' => "الفاتورة (#{$invoice->invoice_number}) مرتبطة بشحنة أخرى بالفعل، لا يمكن ربط شحنتين بنفس الفاتورة.",
             ]);
         }
+
+        $shipment->invoices()->syncWithoutDetaching([$invoice->id]);
+
+        // تحديث حالة الفاتورة المرتبطة لتتطابق مع حالة الشحنة
+        $newInvoiceStatus = $shipment->status === 'shipped' ? 'shipped' : 'not_shipped';
+        $invoice->update([
+            'shipping_status' => $newInvoiceStatus,
+        ]);
 
         return redirect()->route('companies.shipments.show', [$company, $shipment])
             ->with('success', 'تم ربط الفاتورة بالشحنة بنجاح');

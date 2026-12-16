@@ -21,6 +21,8 @@ class Shipment extends Model
         'container_size',
         'carton_count',
         'shipping_date',
+        'shipping_date_2',
+        'shipping_date_3',
         'received_status',
         'received_date',
         'entry_status',
@@ -32,6 +34,8 @@ class Shipment extends Model
     protected $casts = [
         'weight' => 'decimal:2',
         'shipping_date' => 'date',
+        'shipping_date_2' => 'date',
+        'shipping_date_3' => 'date',
         'received_date' => 'date',
         'entry_date' => 'date',
         'entry_permit_date' => 'date',
@@ -90,6 +94,49 @@ class Shipment extends Model
     {
         $list = $this->policy_numbers;
         return !empty($list) ? implode(' / ', $list) : ($this->policy_number ?? '-');
+    }
+
+    /**
+     * قائمة البوليصات مع تاريخ شحن كل بوليصة
+     */
+    public function getPoliciesWithDatesAttribute(): array
+    {
+        $items = [
+            [
+                'policy_number' => $this->policy_number,
+                'shipping_date' => $this->shipping_date,
+            ],
+        ];
+
+        if (!empty($this->policy_number_2) || $this->shipping_date_2 !== null) {
+            $items[] = [
+                'policy_number' => $this->policy_number_2 ?: '-',
+                'shipping_date' => $this->shipping_date_2,
+            ];
+        }
+
+        if (!empty($this->policy_number_3) || $this->shipping_date_3 !== null) {
+            $items[] = [
+                'policy_number' => $this->policy_number_3 ?: '-',
+                'shipping_date' => $this->shipping_date_3,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * عرض تواريخ الشحن للبوليصات كنص واحد
+     */
+    public function getShippingDatesDisplayAttribute(): string
+    {
+        $dates = array_filter([
+            $this->shipping_date ? $this->shipping_date->format('Y-m-d') : null,
+            $this->shipping_date_2 ? $this->shipping_date_2->format('Y-m-d') : null,
+            $this->shipping_date_3 ? $this->shipping_date_3->format('Y-m-d') : null,
+        ]);
+
+        return !empty($dates) ? implode(' / ', $dates) : '-';
     }
 
     /**

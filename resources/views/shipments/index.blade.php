@@ -58,7 +58,7 @@
                         policy_number: @json($policyBadges ?: e($shipment->policy_number)),
                         invoices: @json($shipment->invoices->isNotEmpty() ? $shipment->invoices->map(fn($inv) => '<span class="badge bg-primary/20 text-primary">#'.e($inv->invoice_number).'</span>')->implode(' ') : '-'),
                         container_size: @json($containerSizes ?: ($shipment->container_size ?? '-')),
-                        shipping_date: '{{ $shipment->shipping_date->format("d M Y") }}',
+                        shipping_date: @json($shipment->shipping_dates_display),
                         status: '{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}',
                         received_status: '{{ $shipment->received_status === "received" ? "مستلمة" : "غير مستلمة" }}',
                         entry_status: '{{ $shipment->entry_status === "entered" ? "داخلة" : "غير داخلة" }}',

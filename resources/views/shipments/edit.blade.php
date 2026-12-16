@@ -119,15 +119,24 @@
                 <!-- الفواتير المرتبطة -->
                 <div class="mb-5">
                     <label for="invoices">الفواتير المرتبطة (اختياري)</label>
-                    <select id="invoices" name="invoices[]" class="form-select" multiple>
-                        @foreach($invoices as $invoice)
-                            <option value="{{ $invoice->id }}"
-                                {{ in_array($invoice->id, old('invoices', $shipment->invoices->pluck('id')->toArray())) ? 'selected' : '' }}>
-                                #{{ $invoice->invoice_number }} - {{ $invoice->beneficiary_company }} ({{ number_format($invoice->amount, 2) }} دينار)
-                            </option>
-                        @endforeach
-                    </select>
-                    <small class="text-white-dark">يمكنك اختيار عدة فواتير بالضغط على Ctrl + Click</small>
+                    @if($invoices->isEmpty())
+                        <div class="p-3 rounded border border-dashed border-gray-300 dark:border-[#1b2e4b] text-sm text-white-dark">
+                            لا توجد فواتير أخرى متاحة للربط حالياً (جميع الفواتير الأخرى مرتبطة بشحنات أخرى بالفعل).
+                        </div>
+                    @else
+                        <select id="invoices" name="invoices[]" class="form-select" multiple>
+                            @foreach($invoices as $invoice)
+                                <option value="{{ $invoice->id }}"
+                                    {{ in_array($invoice->id, old('invoices', $shipment->invoices->pluck('id')->toArray())) ? 'selected' : '' }}>
+                                    #{{ $invoice->invoice_number }} - {{ $invoice->beneficiary_company }} ({{ number_format($invoice->amount, 2) }} دينار)
+                                </option>
+                            @endforeach
+                        </select>
+                        <small class="text-white-dark">يمكنك اختيار عدة فواتير بالضغط على Ctrl + Click (تظهر فقط فواتير هذه الشحنة والفواتير غير المرتبطة بشحنة أخرى)</small>
+                    @endif
+                    @error('invoices')
+                        <p class="text-danger text-sm mt-1">{{ $message }}</p>
+                    @enderror
 
                     @if($shipment->invoices->count() > 0)
                         <div class="mt-2">

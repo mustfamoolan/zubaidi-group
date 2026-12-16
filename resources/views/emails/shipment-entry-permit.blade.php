@@ -8,7 +8,7 @@
 ## تفاصيل الشحنة:
 - **رقم الحاوية:** {{ $shipment->container_numbers }}
 - **رقم البوليصة:** {{ $shipment->policy_numbers_display }}
-- **تاريخ الشحن:** {{ $shipment->shipping_date->format('d M Y') }}
+- **تاريخ الشحن:** {{ $shipment->shipping_dates_display }}
 - **حالة تصريح الدخول:** {{ $shipment->entry_permit_status === 'received' ? 'مستلم ✅' : 'غير مستلم ❌' }}
 
 @if($shipment->entry_permit_date)

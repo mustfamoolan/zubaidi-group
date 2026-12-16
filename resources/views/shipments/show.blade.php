@@ -40,10 +40,15 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">أرقام البوليصات</h6>
-                    <div class="flex flex-wrap gap-1.5">
-                        @foreach($shipment->policy_numbers as $idx => $pNum)
-                            <span class="badge {{ $idx === 0 ? 'bg-primary' : 'badge-outline-primary' }} text-sm">{{ $pNum }}</span>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-2">أرقام البوليصات وتواريخ الشحن</h6>
+                    <div class="flex flex-col gap-1.5">
+                        @foreach($shipment->policies_with_dates as $idx => $pItem)
+                            <div class="flex items-center justify-between gap-2 text-sm">
+                                <span class="badge {{ $idx === 0 ? 'bg-primary' : 'badge-outline-primary' }}">{{ $pItem['policy_number'] }}</span>
+                                <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                                    {{ $pItem['shipping_date'] ? $pItem['shipping_date']->format('Y-m-d') : '-' }}
+                                </span>
+                            </div>
                         @endforeach
                     </div>
                 </div>
@@ -65,8 +70,8 @@
                 </div>
 
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">تاريخ الشحن</h6>
-                    <p class="text-lg font-bold">{{ $shipment->shipping_date->format('d M Y') }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">تواريخ الشحن</h6>
+                    <p class="text-base font-bold">{{ $shipment->shipping_dates_display }}</p>
                 </div>
             </div>
 
