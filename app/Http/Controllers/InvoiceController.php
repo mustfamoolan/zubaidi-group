@@ -410,7 +410,10 @@ class InvoiceController extends Controller
         // كتابة المحتوى
         $pdf->writeHTML($html, true, false, true, false, '');
 
-        return $pdf->Output("invoice-{$invoice->invoice_number}.pdf", 'I');
+        return response($pdf->Output("invoice-{$invoice->invoice_number}.pdf", 'S'), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "inline; filename=\"invoice-{$invoice->invoice_number}.pdf\"",
+        ]);
     }
 
     /**
@@ -574,7 +577,10 @@ class InvoiceController extends Controller
         // كتابة المحتوى
         $pdf->writeHTML($html, true, false, true, false, '');
 
-        return $pdf->Output("invoice-{$invoice->invoice_number}.pdf", 'D');
+        return response($pdf->Output("invoice-{$invoice->invoice_number}.pdf", 'S'), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"invoice-{$invoice->invoice_number}.pdf\"",
+        ]);
     }
 
     /**
