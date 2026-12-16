@@ -326,8 +326,10 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
 
         $this->actingAs($user)->post(route('companies.shipments.store', $company), [
             'policy_number' => 'POL-INV-55',
+            'policy_number_2' => 'POL-INV-56',
             'status' => 'shipped',
             'shipping_date' => '2026-11-30',
+            'shipping_date_2' => '2026-12-05',
             'containers' => [
                 ['container_number' => 'CONT-SEP-1', 'weight' => '500', 'container_size' => '30 MCB', 'carton_count' => '50'],
                 ['container_number' => 'CONT-SEP-2', 'weight' => '750', 'container_size' => '45 MCB', 'carton_count' => '75'],
@@ -351,32 +353,47 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         $bank->refresh();
         $this->assertEquals(8500000.00, (float) $bank->current_balance);
 
-        // Check invoice show, index, edit, and shipment views display both containers separately
+        // Check invoice show, index, edit, print-all, and shipment views display both containers, policies, and shipping dates
         $showInv = $this->actingAs($user)->get(route('companies.invoices.show', [$company, $invoice]));
         $showInv->assertOk();
         $showInv->assertSee('CONT-SEP-1', false);
         $showInv->assertSee('CONT-SEP-2', false);
-        $showInv->assertSee('POL-INV-55', false);
+        $showInv->assertSee('POL-INV-55 \/ POL-INV-56', false);
+        $showInv->assertSee('2026-11-30 \/ 2026-12-05', false);
 
         $indexInv = $this->actingAs($user)->get(route('companies.invoices.index', $company));
         $indexInv->assertOk();
         $indexInv->assertSee('CONT-SEP-1', false);
         $indexInv->assertSee('CONT-SEP-2', false);
+        $indexInv->assertSee('POL-INV-55', false);
+        $indexInv->assertSee('POL-INV-56', false);
 
         $editInv = $this->actingAs($user)->get(route('companies.invoices.edit', [$company, $invoice]));
         $editInv->assertOk();
-        $editInv->assertSee('POL-INV-55', false);
+        $editInv->assertSee('POL-INV-55 / POL-INV-56', false);
+        $editInv->assertSee('2026-11-30 / 2026-12-05', false);
 
-        // Verify PDF blade view & TCPDF endpoint render all containers separately
+        $printAllInv = $this->actingAs($user)->get(route('companies.invoices.print-all', $company));
+        $printAllInv->assertOk();
+        $printAllInv->assertSee('POL-INV-55 / POL-INV-56', false);
+        $printAllInv->assertSee('2026-11-30 / 2026-12-05', false);
+        $printAllInv->assertSee('CONT-SEP-1', false);
+        $printAllInv->assertSee('CONT-SEP-2', false);
+
+        // Verify PDF blade view & TCPDF endpoint render all containers, policies, and shipping dates
         $pdfBladeHtml = view('invoices.pdf', [
             'company' => $company,
             'invoice' => $invoice->load(['bank', 'shipments.containers', 'beneficiary']),
         ])->render();
         $this->assertStringContainsString('CONT-SEP-1', $pdfBladeHtml);
         $this->assertStringContainsString('CONT-SEP-2', $pdfBladeHtml);
+        $this->assertStringContainsString('POL-INV-55 / POL-INV-56', $pdfBladeHtml);
+        $this->assertStringContainsString('2026-11-30 / 2026-12-05', $pdfBladeHtml);
 
         $pdfResponse = $this->actingAs($user)->get(route('companies.invoices.pdf', [$company, $invoice]));
         $pdfResponse->assertOk();
+        $pdfDownloadResponse = $this->actingAs($user)->get(route('companies.invoices.download', [$company, $invoice]));
+        $pdfDownloadResponse->assertOk();
 
         // Check shipment create, edit, index, show, print-all, quick-update
         $this->actingAs($user)->get(route('companies.shipments.create', $company))->assertOk();
@@ -404,7 +421,7 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
             ->getJson(route('search.global', ['q' => 'CONT-SEP-2']));
         $search->assertOk();
         $search->assertJsonFragment([
-            'title' => 'شحنة بوليصة #POL-INV-55',
+            'title' => 'شحنة بوليصة #POL-INV-55 / POL-INV-56',
         ]);
     }
 
@@ -627,6 +644,39 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         $this->actingAs($user)->post(route('companies.shipments.attach-invoice', [$company, $shipment2]), [
             'invoice_id' => $linkedInvoice->id,
         ])->assertSessionHasErrors('invoice_id');
+
+        $this->assertCount(1, $linkedInvoice->fresh()->shipments);
+
+        // Also from Invoice side: cannot attach a 2nd shipment or sync >1 shipment to an invoice
+        $this->actingAs($user)->post(route('companies.invoices.attach-shipment', [$company, $linkedInvoice]), [
+            'shipment_id' => $shipment2->id,
+        ])->assertSessionHasErrors('shipment_id');
+
+        $beneficiary = Beneficiary::create([
+            'company_id' => $company->id,
+            'name' => 'مستفيد فحص',
+        ]);
+        $this->actingAs($user)->post(route('companies.invoices.store', $company), [
+            'invoice_number' => 'INV-TWO-SH',
+            'amount_usd' => '500',
+            'exchange_rate' => '1500',
+            'bank_commission' => '0',
+            'invoice_date' => '2026-12-03',
+            'beneficiary_id' => $beneficiary->id,
+            'shipping_status' => 'shipped',
+            'shipments' => [$shipment1->id, $shipment2->id],
+        ])->assertSessionHasErrors('shipments');
+
+        $this->actingAs($user)->put(route('companies.invoices.update', [$company, $linkedInvoice]), [
+            'invoice_number' => $linkedInvoice->invoice_number,
+            'amount_usd' => '1000',
+            'exchange_rate' => '1500',
+            'bank_commission' => '0',
+            'invoice_date' => '2026-12-01',
+            'beneficiary_id' => $beneficiary->id,
+            'shipping_status' => 'shipped',
+            'shipments' => [$shipment1->id, $shipment2->id],
+        ])->assertSessionHasErrors('shipments');
 
         $this->assertCount(1, $linkedInvoice->fresh()->shipments);
     }

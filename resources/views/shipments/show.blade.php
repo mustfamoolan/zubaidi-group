@@ -5,7 +5,7 @@
     <div class="space-y-6" x-data>
         <!-- الأزرار العلوية -->
         <div class="flex items-center justify-between flex-wrap gap-4">
-            <h2 class="text-xl font-semibold">تفاصيل الشحنة - بوليصة: {{ $shipment->policy_number }}</h2>
+            <h2 class="text-xl font-semibold">تفاصيل الشحنة - بوليصة: {{ $shipment->policy_numbers_display }}</h2>
             <div class="flex gap-2">
                 <a href="{{ route('companies.shipments.index', $company) }}" class="btn btn-outline-secondary">
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ltr:mr-2 rtl:ml-2" viewBox="0 0 20 20" fill="currentColor">

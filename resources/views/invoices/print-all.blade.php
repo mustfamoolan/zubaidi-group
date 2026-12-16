@@ -191,6 +191,7 @@
                 <th>المبلغ (USD)</th>
                 <th>سعر الصرف</th>
                 <th>المبلغ النهائي (IQD)</th>
+                <th>الشحنة / البوليصة</th>
                 <th>حالة الشحن</th>
             </tr>
         </thead>
@@ -206,6 +207,20 @@
                     <td>{{ number_format($invoice->exchange_rate, 2) }}</td>
                     <td class="amount-iqd">{{ number_format($invoice->total_amount_iqd ?? 0, 2) }}</td>
                     <td>
+                        @if($invoice->shipments->isNotEmpty())
+                            @foreach($invoice->shipments as $sh)
+                                <div>
+                                    <strong>{{ $sh->policy_numbers_display }}</strong>
+                                    ({{ $sh->shipping_dates_display }})
+                                    <br>
+                                    <small style="color: #555;">حاويات: {{ $sh->container_numbers }}</small>
+                                </div>
+                            @endforeach
+                        @else
+                            -
+                        @endif
+                    </td>
+                    <td>
                         @if($invoice->shipping_status === 'shipped')
                             <span class="status-shipped">مشحونة</span>
                         @else
@@ -215,7 +230,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="9" style="text-align: center; padding: 20px; color: #666;">لا توجد فواتير</td>
+                    <td colspan="10" style="text-align: center; padding: 20px; color: #666;">لا توجد فواتير</td>
                 </tr>
             @endforelse
         </tbody>

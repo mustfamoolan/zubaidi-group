@@ -56,7 +56,7 @@ class ShipmentController extends Controller
                 'id' => $existing->id,
                 'policy_number' => $existing->policy_numbers_display,
                 'company_name' => $existing->company->name ?? 'غير محدد',
-                'shipping_date' => $existing->shipping_date ? $existing->shipping_date->format('Y-m-d') : null,
+                'shipping_date' => $existing->shipping_dates_display,
                 'container_numbers' => $existing->container_numbers,
                 'url' => $existing->company_id
                     ? route('companies.shipments.show', [$existing->company_id, $existing->id])

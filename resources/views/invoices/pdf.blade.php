@@ -352,6 +352,7 @@
                         <th>م.</th>
                         <th>رقم الحاوية</th>
                         <th>رقم البوليصة</th>
+                        <th>تاريخ الشحن</th>
                         <th>الحالة</th>
                         <th>الوزن</th>
                         <th>حجم الحاوية</th>
@@ -377,6 +378,7 @@
                             <td>{{ $rowIndex++ }}</td>
                             <td>{{ $container->container_number }}</td>
                             <td>{{ $shipment->policy_numbers_display }}</td>
+                            <td>{{ $shipment->shipping_dates_display }}</td>
                             <td>
                                 @if($shipment->status === 'shipped')
                                     مشحون

@@ -167,6 +167,7 @@
                                 <td x-text="item.id"></td>
                                 <td x-text="item.container_number"></td>
                                 <td x-text="item.policy_number"></td>
+                                <td x-text="item.shipping_date"></td>
                                 <td x-html="item.status"></td>
                                 <td x-text="item.weight"></td>
                                 <td x-text="item.container_size"></td>
@@ -284,6 +285,7 @@
                             id: {{ $rowIndex++ }},
                             container_number: @json($container->container_number),
                             policy_number: @json($shipment->policy_numbers_display),
+                            shipping_date: @json($shipment->shipping_dates_display),
                             status: '<span class="badge badge-outline-{{ $shipment->status === "shipped" ? "success" : "warning" }}">{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}</span>',
                             weight: @json($container->weight !== null ? $container->weight . ' كغ' : 'غير محدد'),
                             container_size: @json($container->formatted_size),
@@ -304,6 +306,10 @@
                     {
                         key: 'policy_number',
                         label: 'رقم البوليصة'
+                    },
+                    {
+                        key: 'shipping_date',
+                        label: 'تاريخ الشحن'
                     },
                     {
                         key: 'status',

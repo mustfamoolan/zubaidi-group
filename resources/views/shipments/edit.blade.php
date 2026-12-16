@@ -9,13 +9,13 @@
                 <a href="{{ route('companies.shipments.index', $company) }}" class="text-primary hover:underline">الشحنات</a>
             </li>
             <li class="before:content-['/'] ltr:before:mr-1 rtl:before:ml-1">
-                <span>تعديل الشحنة - بوليصة #{{ $shipment->policy_number }}</span>
+                <span>تعديل الشحنة - بوليصة #{{ $shipment->policy_numbers_display }}</span>
             </li>
         </ul>
 
         <div class="panel">
             <div class="flex items-center justify-between mb-5">
-                <h5 class="font-semibold text-lg dark:text-white-light">تعديل الشحنة - بوليصة #{{ $shipment->policy_number }}</h5>
+                <h5 class="font-semibold text-lg dark:text-white-light">تعديل الشحنة - بوليصة #{{ $shipment->policy_numbers_display }}</h5>
             </div>
 
             @if ($errors->any())

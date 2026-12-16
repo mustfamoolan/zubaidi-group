@@ -239,17 +239,17 @@
 
                         <!-- الشحنات (تظهر فقط إذا كانت الحالة "مشحون") -->
                         <div class="mb-5" x-show="shippingStatus === 'shipped'">
-                            <label for="shipments">الشحنات المرتبطة</label>
+                            <label for="shipments">الشحنة المرتبطة</label>
                             <select id="shipments" name="shipments[]" class="selectize"
-                                    multiple
-                                    placeholder="ابحث واختر الشحنات...">
+                                    placeholder="ابحث واختر الشحنة...">
+                                <option value="">-- بدون شحنة --</option>
                                 @foreach($shipments as $shipment)
                                     <option value="{{ $shipment->id }}">
-                                        بوليصة: {{ $shipment->policy_numbers_display }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
+                                        بوليصة: {{ $shipment->policy_numbers_display }} | تاريخ: {{ $shipment->shipping_dates_display }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
                                     </option>
                                 @endforeach
                             </select>
-                            <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات (اختياري)</small>
+                            <small class="text-white-dark">اكتب للبحث عن الشحنة، يمكن ربط الفاتورة بشحنة واحدة فقط (اختياري)</small>
                             @error('shipments')
                                 <span class="text-danger text-xs">{{ $message }}</span>
                             @enderror
@@ -331,13 +331,17 @@
                         $containerBadges = $invoice->shipments
                             ? $invoice->shipments->flatMap(fn($sh) => $sh->resolvedContainers())->map(fn($c) => '<span class="badge bg-info/20 text-info">'.e($c->container_number).'</span>')->implode(' ')
                             : '';
+                        $policyBadges = $invoice->shipments
+                            ? $invoice->shipments->flatMap(fn($sh) => collect($sh->policy_numbers))->map(fn($p) => '<span class="badge bg-secondary/20 text-secondary">'.e($p).'</span>')->implode(' ')
+                            : '';
+                        $shipmentSummary = trim($containerBadges . ' ' . $policyBadges);
                     @endphp
                     {
                         id: {{ $invoice->id }},
                         invoice: '{{ $invoice->invoice_number }}',
                         name: '{{ $invoice->beneficiary->name ?? $invoice->beneficiary_company }}',
                         bank: '{{ $invoice->bank->name ?? "غير محدد" }}',
-                        shipments: @json($containerBadges ?: '-'),
+                        shipments: @json($shipmentSummary ?: '-'),
                         date: '{{ $invoice->invoice_date->format("d M Y") }}',
                         amount: '{{ number_format($invoice->total_amount_iqd ?? $invoice->amount, 2) }}',
                         commission: '{{ number_format($invoice->bank_commission ?? 0, 2) }}',

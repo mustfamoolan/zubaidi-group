@@ -178,17 +178,17 @@
 
             <!-- الشحنات (تظهر فقط إذا كانت الحالة "مشحون") -->
             <div class="mb-5" x-show="shippingStatus === 'shipped'">
-                <label for="shipments">الشحنات المرتبطة</label>
+                <label for="shipments">الشحنة المرتبطة</label>
                 <select id="shipments" name="shipments[]" class="selectize"
-                        multiple
-                        placeholder="ابحث واختر الشحنات...">
+                        placeholder="ابحث واختر الشحنة...">
+                    <option value="">-- بدون شحنة --</option>
                     @foreach($shipments as $shipment)
                         <option value="{{ $shipment->id }}" @if($invoice->shipments->contains($shipment->id)) selected @endif>
-                            بوليصة: {{ $shipment->policy_numbers_display }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
+                            بوليصة: {{ $shipment->policy_numbers_display }} | تاريخ: {{ $shipment->shipping_dates_display }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
                         </option>
                     @endforeach
                 </select>
-                <small class="text-white-dark">اكتب للبحث عن الشحنات، يمكنك اختيار عدة شحنات (اختياري)</small>
+                <small class="text-white-dark">اكتب للبحث عن الشحنة، يمكن ربط الفاتورة بشحنة واحدة فقط (اختياري)</small>
                 @error('shipments')
                     <span class="text-danger text-xs">{{ $message }}</span>
                 @enderror

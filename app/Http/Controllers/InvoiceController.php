@@ -50,6 +50,11 @@ class InvoiceController extends Controller
         if ($request->has('bank_commission')) {
             $request->merge(['bank_commission' => str_replace(',', '', $request->bank_commission)]);
         }
+        if ($request->has('shipments')) {
+            $request->merge([
+                'shipments' => array_values(array_filter((array) $request->input('shipments', []), fn ($v) => $v !== null && $v !== '')),
+            ]);
+        }
 
         $request->validate([
             'invoice_number' => 'required|string|unique:invoices,invoice_number',
@@ -61,8 +66,10 @@ class InvoiceController extends Controller
             'beneficiary_id' => 'required|exists:beneficiaries,id',
             'beneficiary_company' => 'nullable|string|max:255',
             'shipping_status' => 'required|in:shipped,not_shipped',
-            'shipments' => 'nullable|array',
+            'shipments' => 'nullable|array|max:1',
             'shipments.*' => 'exists:shipments,id',
+        ], [
+            'shipments.max' => 'لا يمكن ربط أكثر من شحنة واحدة بنفس الفاتورة.',
         ]);
 
         // حساب المبلغ الإجمالي بالدينار العراقي
@@ -144,6 +151,11 @@ class InvoiceController extends Controller
         if ($request->has('bank_commission')) {
             $request->merge(['bank_commission' => str_replace(',', '', $request->bank_commission)]);
         }
+        if ($request->has('shipments')) {
+            $request->merge([
+                'shipments' => array_values(array_filter((array) $request->input('shipments', []), fn ($v) => $v !== null && $v !== '')),
+            ]);
+        }
 
         $request->validate([
             'invoice_number' => 'required|string|unique:invoices,invoice_number,' . $invoice->id,
@@ -155,8 +167,10 @@ class InvoiceController extends Controller
             'beneficiary_id' => 'required|exists:beneficiaries,id',
             'beneficiary_company' => 'nullable|string|max:255',
             'shipping_status' => 'required|in:shipped,not_shipped',
-            'shipments' => 'nullable|array',
+            'shipments' => 'nullable|array|max:1',
             'shipments.*' => 'exists:shipments,id',
+        ], [
+            'shipments.max' => 'لا يمكن ربط أكثر من شحنة واحدة بنفس الفاتورة.',
         ]);
 
         $oldBankId = $invoice->bank_id;
@@ -352,7 +366,13 @@ class InvoiceController extends Controller
             'shipment_id' => 'required|exists:shipments,id',
         ]);
 
-        $invoice->shipments()->attach($request->shipment_id);
+        if ($invoice->shipments()->where('shipments.id', '!=', $request->shipment_id)->exists()) {
+            return redirect()->back()->withErrors([
+                'shipment_id' => 'هذه الفاتورة مرتبطة بشحنة أخرى بالفعل، لا يمكن ربط شحنتين بنفس الفاتورة.',
+            ]);
+        }
+
+        $invoice->shipments()->syncWithoutDetaching([$request->shipment_id]);
 
         return redirect()->route('companies.invoices.show', [$company, $invoice])
             ->with('success', 'تم ربط الشحنة بالفاتورة بنجاح');
@@ -472,13 +492,14 @@ class InvoiceController extends Controller
             $html .= '
             <table border="1" cellpadding="3" cellspacing="0" style="width: 100%; margin-bottom: 20px;">
                 <tr style="background-color: #f5f5f5;">
-                    <th style="width: 10%;">م.</th>
-                    <th style="width: 20%;">رقم الحاوية</th>
-                    <th style="width: 20%;">رقم البوليصة</th>
-                    <th style="width: 15%;">الحالة</th>
-                    <th style="width: 15%;">الوزن</th>
-                    <th style="width: 10%;">حجم الحاوية</th>
-                    <th style="width: 10%;">عدد الكراتين</th>
+                    <th style="width: 6%;">م.</th>
+                    <th style="width: 16%;">رقم الحاوية</th>
+                    <th style="width: 18%;">رقم البوليصة</th>
+                    <th style="width: 16%;">تاريخ الشحن</th>
+                    <th style="width: 11%;">الحالة</th>
+                    <th style="width: 11%;">الوزن</th>
+                    <th style="width: 11%;">حجم الحاوية</th>
+                    <th style="width: 11%;">عدد الكراتين</th>
                 </tr>';
 
             $rowIndex = 1;
@@ -499,6 +520,7 @@ class InvoiceController extends Controller
                         <td>' . ($rowIndex++) . '</td>
                         <td>' . e($container->container_number) . '</td>
                         <td>' . e($shipment->policy_numbers_display) . '</td>
+                        <td>' . e($shipment->shipping_dates_display) . '</td>
                         <td>' . ($shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون') . '</td>
                         <td>' . ($container->weight !== null ? $container->weight : 'غير محدد') . '</td>
                         <td>' . e($container->formatted_size) . '</td>
