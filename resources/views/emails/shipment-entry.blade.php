@@ -7,7 +7,7 @@
 
 ## تفاصيل الشحنة:
 - **رقم الحاوية:** {{ $shipment->container_numbers }}
-- **رقم البوليصة:** {{ $shipment->policy_number }}
+- **رقم البوليصة:** {{ $shipment->policy_numbers_display }}
 - **تاريخ الشحن:** {{ $shipment->shipping_date->format('d M Y') }}
 - **الحالة الحالية:** {{ $shipment->entry_status === 'entered' ? 'داخلة ✅' : 'غير داخلة ❌' }}
 

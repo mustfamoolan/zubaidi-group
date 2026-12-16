@@ -28,6 +28,9 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
 
         $migration = require database_path('migrations/2026_11_30_000001_create_shipment_containers_table.php');
         $migration->up();
+
+        $migration2 = require database_path('migrations/2026_12_16_000001_add_extra_policy_numbers_to_shipments_table.php');
+        $migration2->up();
     }
 
     private function createBaseSchema(): void
@@ -163,6 +166,9 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         });
         $migration = require database_path('migrations/2026_11_30_000001_create_shipment_containers_table.php');
         $migration->up();
+
+        $migration2 = require database_path('migrations/2026_12_16_000001_add_extra_policy_numbers_to_shipments_table.php');
+        $migration2->up();
 
         $this->assertDatabaseHas('shipment_containers', [
             'shipment_id' => $legacyId,
@@ -400,5 +406,84 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
         $search->assertJsonFragment([
             'title' => 'شحنة بوليصة #POL-INV-55',
         ]);
+    }
+
+    public function test_shipment_supports_up_to_three_unique_policy_numbers(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester4@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $companyA = Company::create(['name' => 'شركة أ']);
+        $companyB = Company::create(['name' => 'شركة ب']);
+
+        // Reject duplicate within same shipment
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
+            'policy_number' => 'POL-1',
+            'policy_number_2' => 'POL-1',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'C-1', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+            ],
+        ])->assertSessionHasErrors('policy_number_2');
+
+        // Create shipment with 3 policy numbers
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
+            'policy_number' => 'POL-1',
+            'policy_number_2' => 'POL-2',
+            'policy_number_3' => 'POL-3',
+            'status' => 'shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'C-10', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
+            ],
+        ])->assertRedirect();
+
+        $shipment = Shipment::where('policy_number', 'POL-1')->firstOrFail();
+        $this->assertEquals('POL-2', $shipment->policy_number_2);
+        $this->assertEquals('POL-3', $shipment->policy_number_3);
+        $this->assertEquals(['POL-1', 'POL-2', 'POL-3'], $shipment->policy_numbers);
+
+        // Live check detects POL-2 and POL-3 in another shipment
+        $this->actingAs($user)->getJson(route('shipments.check-policy-number', ['policy_number' => 'POL-3']))
+            ->assertOk()
+            ->assertJson(['exists' => true]);
+
+        // Live check ignores own POL-2 when editing
+        $this->actingAs($user)->getJson(route('shipments.check-policy-number', [
+            'policy_number' => 'POL-2',
+            'ignore_id' => $shipment->id,
+        ]))->assertOk()->assertJson(['exists' => false]);
+
+        // Cannot reuse POL-2 or POL-3 in another shipment (across companies)
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyB), [
+            'policy_number' => 'POL-NEW',
+            'policy_number_2' => 'POL-3',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'C-20', 'weight' => '300', 'container_size' => '40', 'carton_count' => '30'],
+            ],
+        ])->assertSessionHasErrors('policy_number_2');
+
+        // Views & global search show and find POL-2 / POL-3
+        $this->actingAs($user)->get(route('companies.shipments.show', [$companyA, $shipment]))
+            ->assertOk()
+            ->assertSee('POL-1', false)
+            ->assertSee('POL-2', false)
+            ->assertSee('POL-3', false);
+
+        $this->actingAs($user)->get(route('companies.shipments.edit', [$companyA, $shipment]))
+            ->assertOk()
+            ->assertSee('POL-2', false)
+            ->assertSee('POL-3', false);
+
+        $this->actingAs($user)
+            ->withSession(['last_company_id' => $companyA->id])
+            ->getJson(route('search.global', ['q' => 'POL-3']))
+            ->assertOk()
+            ->assertJsonFragment(['id' => $shipment->id]);
     }
 }

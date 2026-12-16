@@ -94,7 +94,7 @@
                                             {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
-                                    <td>{{ $shipment->policy_number }}</td>
+                                    <td>{{ $shipment->policy_numbers_display }}</td>
                                     <td>
                                         @if($shipment->invoices->count() > 0)
                                             @foreach($shipment->invoices as $invoice)
@@ -160,7 +160,7 @@
                                             {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
-                                    <td>{{ $shipment->policy_number }}</td>
+                                    <td>{{ $shipment->policy_numbers_display }}</td>
                                     <td>
                                         @if($shipment->invoices->count() > 0)
                                             @foreach($shipment->invoices as $invoice)
@@ -233,7 +233,7 @@
                                             {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
-                                    <td>{{ $shipment->policy_number }}</td>
+                                    <td>{{ $shipment->policy_numbers_display }}</td>
                                     <td>
                                         @if($shipment->invoices->count() > 0)
                                             @foreach($shipment->invoices as $invoice)
@@ -306,7 +306,7 @@
                                             {{ $shipment->container_numbers }}
                                         </a>
                                     </td>
-                                    <td>{{ $shipment->policy_number }}</td>
+                                    <td>{{ $shipment->policy_numbers_display }}</td>
                                     <td>
                                         @if($shipment->invoices->count() > 0)
                                             @foreach($shipment->invoices as $invoice)

@@ -40,8 +40,12 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">
-                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">رقم البوليصة</h6>
-                    <p class="text-lg font-bold">{{ $shipment->policy_number }}</p>
+                    <h6 class="text-[#3b3f5c] dark:text-white-light font-semibold text-sm mb-1">أرقام البوليصات</h6>
+                    <div class="flex flex-wrap gap-1.5">
+                        @foreach($shipment->policy_numbers as $idx => $pNum)
+                            <span class="badge {{ $idx === 0 ? 'bg-primary' : 'badge-outline-primary' }} text-sm">{{ $pNum }}</span>
+                        @endforeach
+                    </div>
                 </div>
 
                 <div class="border border-[#e0e6ed] dark:border-[#1b2e4b] rounded p-4">

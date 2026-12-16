@@ -283,7 +283,7 @@
                             row_key: '{{ $shipment->id }}-{{ $loop->index }}',
                             id: {{ $rowIndex++ }},
                             container_number: @json($container->container_number),
-                            policy_number: @json($shipment->policy_number),
+                            policy_number: @json($shipment->policy_numbers_display),
                             status: '<span class="badge badge-outline-{{ $shipment->status === "shipped" ? "success" : "warning" }}">{{ $shipment->status === "shipped" ? "مشحون" : "غير مشحون" }}</span>',
                             weight: @json($container->weight !== null ? $container->weight . ' كغ' : 'غير محدد'),
                             container_size: @json($container->formatted_size),

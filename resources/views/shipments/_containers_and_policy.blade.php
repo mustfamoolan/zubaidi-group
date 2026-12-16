@@ -1,5 +1,16 @@
 @php
-    $initialPolicyNumber = old('policy_number', isset($shipment) ? $shipment->policy_number : '');
+    $p1 = old('policy_number', isset($shipment) ? ($shipment->policy_number ?? '') : '');
+    $p2 = old('policy_number_2', isset($shipment) ? ($shipment->policy_number_2 ?? '') : '');
+    $p3 = old('policy_number_3', isset($shipment) ? ($shipment->policy_number_3 ?? '') : '');
+
+    $initialPolicies = [$p1];
+    if (trim((string) $p2) !== '' || trim((string) $p3) !== '') {
+        $initialPolicies[] = $p2;
+    }
+    if (trim((string) $p3) !== '') {
+        $initialPolicies[] = $p3;
+    }
+
     $initialContainers = old('containers');
 
     if (!$initialContainers && isset($shipment)) {
@@ -24,41 +35,82 @@
     $ignoreShipmentId = isset($shipment) ? $shipment->id : null;
 @endphp
 
-<div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
-    <div>
-        <label for="policy_number">رقم البوليصة <span class="text-danger">*</span></label>
-        <input id="policy_number"
-               name="policy_number"
-               type="text"
-               class="form-input"
-               :class="{ 'border-danger text-danger focus:border-danger': policyExists }"
-               x-model="policyNumber"
-               @input.debounce.400ms="checkPolicyNumber()"
-               @blur="checkPolicyNumber()"
-               required />
-
-        <div x-show="policyChecking" class="text-xs text-info mt-1" style="display: none;">
-            جاري التحقق من رقم البوليصة...
+<!-- قسم أرقام البوليصات (حتى 3 بوليصات) -->
+<div class="panel border border-primary/30 mb-5">
+    <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+        <div>
+            <h6 class="font-semibold text-base">أرقام البوليصات (<span x-text="policies.length"></span> / 3)</h6>
+            <small class="text-white-dark">البوليصة الأولى هي الرئيسية للربط، ويمكنك إضافة حتى 3 بوليصات لنفس الشحنة</small>
         </div>
-
-        <div x-show="policyExists"
-             class="mt-2 p-2.5 rounded border border-danger bg-danger-light text-danger text-xs"
-             style="display: none;">
-            <div class="font-bold mb-1">تنبيه: رقم البوليصة موجود مسبقاً في شحنة أخرى!</div>
-            <div x-if="duplicateShipment">
-                <span>الشركة: <strong x-text="duplicateShipment?.company_name"></strong></span>
-                <span class="mx-1">|</span>
-                <span>التاريخ: <strong x-text="duplicateShipment?.shipping_date || '-'"></strong></span>
-                <div class="mt-0.5">الحاويات: <strong x-text="duplicateShipment?.container_numbers || '-'"></strong></div>
-                <template x-if="duplicateShipment?.url">
-                    <a :href="duplicateShipment.url" target="_blank" class="underline font-semibold inline-block mt-1">
-                        عرض الشحنة المسجلة
-                    </a>
-                </template>
-            </div>
-        </div>
+        <button type="button"
+                x-show="policies.length < 3"
+                @click="addPolicy()"
+                class="btn btn-sm btn-outline-primary gap-1">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+            </svg>
+            إضافة بوليصة أخرى
+        </button>
     </div>
 
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <template x-for="(policy, pIndex) in policies" :key="pIndex">
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label :for="policyFieldName(pIndex)" class="mb-0">
+                        <span x-text="pIndex === 0 ? 'رقم البوليصة 1 (الأساسية)' : 'رقم البوليصة ' + (pIndex + 1) + ' (اختياري)'"></span>
+                        <span x-show="pIndex === 0" class="text-danger">*</span>
+                    </label>
+                    <button type="button"
+                            x-show="pIndex > 0"
+                            @click="removePolicy(pIndex)"
+                            class="text-xs text-danger hover:underline">
+                        حذف
+                    </button>
+                </div>
+
+                <input :id="policyFieldName(pIndex)"
+                       :name="policyFieldName(pIndex)"
+                       type="text"
+                       class="form-input"
+                       :class="{ 'border-danger text-danger focus:border-danger': policy.exists || policy.localDuplicate }"
+                       x-model="policy.value"
+                       @input.debounce.400ms="checkAllPolicies(pIndex)"
+                       @blur="checkAllPolicies(pIndex)"
+                       :required="pIndex === 0" />
+
+                <div x-show="policy.checking" class="text-xs text-info mt-1" style="display: none;">
+                    جاري التحقق من رقم البوليصة...
+                </div>
+
+                <div x-show="policy.localDuplicate"
+                     class="mt-2 p-2 rounded border border-danger bg-danger-light text-danger text-xs"
+                     style="display: none;">
+                    <strong>تنبيه:</strong> رقم البوليصة مكرر في حقل آخر ضمن نفس الشحنة!
+                </div>
+
+                <div x-show="!policy.localDuplicate && policy.exists"
+                     class="mt-2 p-2.5 rounded border border-danger bg-danger-light text-danger text-xs"
+                     style="display: none;">
+                    <div class="font-bold mb-1">تنبيه: رقم البوليصة موجود مسبقاً في شحنة أخرى!</div>
+                    <div x-show="policy.duplicateShipment">
+                        <span>الشركة: <strong x-text="policy.duplicateShipment?.company_name"></strong></span>
+                        <span class="mx-1">|</span>
+                        <span>التاريخ: <strong x-text="policy.duplicateShipment?.shipping_date || '-'"></strong></span>
+                        <div class="mt-0.5">الحاويات: <strong x-text="policy.duplicateShipment?.container_numbers || '-'"></strong></div>
+                        <template x-if="policy.duplicateShipment?.url">
+                            <a :href="policy.duplicateShipment.url" target="_blank" class="underline font-semibold inline-block mt-1">
+                                عرض الشحنة المسجلة
+                            </a>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
     <div>
         <label for="status">حالة الشحن <span class="text-danger">*</span></label>
         <select id="status" name="status" class="form-select" required>
@@ -83,7 +135,7 @@
     <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div>
             <h6 class="font-semibold text-base">الحاويات التابعة للشحنة (<span x-text="containers.length"></span>)</h6>
-            <small class="text-white-dark">يمكنك إضافة حاوية واحدة أو أكثر تحت نفس رقم البوليصة ولكل حاوية وزنها وحجمها وعدد كراتينها</small>
+            <small class="text-white-dark">يمكنك إضافة حاوية واحدة أو أكثر للشحنة ولكل حاوية وزنها وحجمها وعدد كراتينها</small>
         </div>
         <button type="button" class="btn btn-sm btn-primary gap-1" @click="addContainer()">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
@@ -161,18 +213,45 @@
 
 <script>
     document.addEventListener('alpine:init', () => {
-        Alpine.data('shipmentForm', () => ({
-            policyNumber: @json($initialPolicyNumber),
-            ignoreId: @json($ignoreShipmentId),
-            policyChecking: false,
-            policyExists: false,
+        const makePolicyState = (val = '') => ({
+            value: val || '',
+            checking: false,
+            exists: false,
+            localDuplicate: false,
             duplicateShipment: null,
-            lastCheckedPolicy: null,
+            lastChecked: null,
+        });
+
+        Alpine.data('shipmentForm', () => ({
+            policies: @json($initialPolicies).map(v => makePolicyState(v)),
+            ignoreId: @json($ignoreShipmentId),
             containers: @json($initialContainers),
 
             init() {
-                if (this.policyNumber && this.policyNumber.trim() !== '') {
-                    this.checkPolicyNumber();
+                this.refreshLocalDuplicates();
+                this.policies.forEach((p, idx) => {
+                    if ((p.value || '').trim() !== '') {
+                        this.checkPolicyField(idx);
+                    }
+                });
+            },
+
+            policyFieldName(index) {
+                if (index === 0) return 'policy_number';
+                if (index === 1) return 'policy_number_2';
+                return 'policy_number_3';
+            },
+
+            addPolicy() {
+                if (this.policies.length < 3) {
+                    this.policies.push(makePolicyState(''));
+                }
+            },
+
+            removePolicy(index) {
+                if (index > 0 && this.policies.length > 1) {
+                    this.policies.splice(index, 1);
+                    this.refreshLocalDuplicates();
                 }
             },
 
@@ -191,16 +270,39 @@
                 }
             },
 
-            async checkPolicyNumber() {
-                const value = (this.policyNumber || '').trim();
+            refreshLocalDuplicates() {
+                const counts = {};
+                this.policies.forEach((p) => {
+                    const v = (p.value || '').trim();
+                    if (v !== '') {
+                        counts[v] = (counts[v] || 0) + 1;
+                    }
+                });
+
+                this.policies.forEach((p) => {
+                    const v = (p.value || '').trim();
+                    p.localDuplicate = v !== '' && counts[v] > 1;
+                });
+            },
+
+            async checkAllPolicies(changedIndex) {
+                this.refreshLocalDuplicates();
+                await this.checkPolicyField(changedIndex);
+            },
+
+            async checkPolicyField(index) {
+                const policy = this.policies[index];
+                if (!policy) return;
+
+                const value = (policy.value || '').trim();
                 if (!value) {
-                    this.policyExists = false;
-                    this.duplicateShipment = null;
-                    this.lastCheckedPolicy = '';
+                    policy.exists = false;
+                    policy.duplicateShipment = null;
+                    policy.lastChecked = '';
                     return;
                 }
 
-                this.policyChecking = true;
+                policy.checking = true;
                 try {
                     const params = new URLSearchParams({ policy_number: value });
                     if (this.ignoreId) {
@@ -218,38 +320,57 @@
                     }
 
                     const data = await response.json();
-                    this.policyExists = Boolean(data.exists);
-                    this.duplicateShipment = data.shipment || null;
-                    this.lastCheckedPolicy = value;
+                    policy.exists = Boolean(data.exists);
+                    policy.duplicateShipment = data.shipment || null;
+                    policy.lastChecked = value;
                 } catch (error) {
                     console.error('Error checking policy number:', error);
                 } finally {
-                    this.policyChecking = false;
+                    policy.checking = false;
                 }
             },
 
             async handleSubmit(event) {
                 const form = event.target;
-                const value = (this.policyNumber || '').trim();
+                this.refreshLocalDuplicates();
 
-                if (value && value !== this.lastCheckedPolicy) {
+                let needsNetworkCheck = false;
+                for (let i = 0; i < this.policies.length; i++) {
+                    const v = (this.policies[i].value || '').trim();
+                    if (v && v !== this.policies[i].lastChecked) {
+                        needsNetworkCheck = true;
+                    }
+                }
+
+                if (needsNetworkCheck) {
                     event.preventDefault();
-                    await this.checkPolicyNumber();
+                    await Promise.all(
+                        this.policies.map((p, idx) => {
+                            const v = (p.value || '').trim();
+                            return v && v !== p.lastChecked ? this.checkPolicyField(idx) : Promise.resolve();
+                        })
+                    );
 
-                    if (!this.policyExists) {
+                    const firstBadAfterCheck = this.policies.findIndex(p => p.localDuplicate || p.exists);
+                    if (firstBadAfterCheck === -1) {
                         form.submit();
                         return;
                     }
                 }
 
-                if (this.policyExists) {
+                const badIndex = this.policies.findIndex(p => p.localDuplicate || p.exists);
+                if (badIndex !== -1) {
                     event.preventDefault();
-                    const policyInput = document.getElementById('policy_number');
-                    if (policyInput) {
-                        policyInput.focus();
-                        policyInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const fieldEl = document.getElementById(this.policyFieldName(badIndex));
+                    if (fieldEl) {
+                        fieldEl.focus();
+                        fieldEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
-                    alert('رقم البوليصة مسجل مسبقاً في شحنة أخرى. يرجى استخدام رقم بوليصة مختلف.');
+                    alert(
+                        this.policies[badIndex].localDuplicate
+                            ? 'يوجد تكرار في أرقام البوليصات داخل نفس الشحنة.'
+                            : 'رقم البوليصة مسجل مسبقاً في شحنة أخرى. يرجى استخدام رقم بوليصة مختلف.'
+                    );
                 }
             }
         }));

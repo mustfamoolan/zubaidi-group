@@ -54,6 +54,8 @@ class SearchController extends Controller
                 ->where(function($q) use ($query) {
                     $q->where('container_number', 'LIKE', "%{$query}%")
                       ->orWhere('policy_number', 'LIKE', "%{$query}%")
+                      ->orWhere('policy_number_2', 'LIKE', "%{$query}%")
+                      ->orWhere('policy_number_3', 'LIKE', "%{$query}%")
                       ->orWhereHas('containers', function($sub) use ($query) {
                           $sub->where('container_number', 'LIKE', "%{$query}%");
                       });
@@ -63,7 +65,7 @@ class SearchController extends Controller
                 ->map(function($shipment) use ($companyId) {
                     return [
                         'id' => $shipment->id,
-                        'title' => "شحنة بوليصة #{$shipment->policy_number}",
+                        'title' => "شحنة بوليصة #{$shipment->policy_numbers_display}",
                         'subtitle' => "الحاويات: {$shipment->container_numbers}",
                         'url' => route('companies.shipments.show', [$companyId, $shipment->id]),
                         'type' => 'shipment'

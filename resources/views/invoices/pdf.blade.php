@@ -376,7 +376,7 @@
                         <tr>
                             <td>{{ $rowIndex++ }}</td>
                             <td>{{ $container->container_number }}</td>
-                            <td>{{ $shipment->policy_number }}</td>
+                            <td>{{ $shipment->policy_numbers_display }}</td>
                             <td>
                                 @if($shipment->status === 'shipped')
                                     مشحون

@@ -184,7 +184,7 @@
                         placeholder="ابحث واختر الشحنات...">
                     @foreach($shipments as $shipment)
                         <option value="{{ $shipment->id }}" @if($invoice->shipments->contains($shipment->id)) selected @endif>
-                            بوليصة: {{ $shipment->policy_number }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
+                            بوليصة: {{ $shipment->policy_numbers_display }} | حاويات: {{ $shipment->container_numbers }} ({{ $shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون' }})
                         </option>
                     @endforeach
                 </select>

@@ -49,12 +49,13 @@
                     @php
                         $containers = $shipment->resolvedContainers();
                         $containerBadges = $containers->map(fn($c) => '<span class="badge bg-info/20 text-info">'.e($c->container_number).'</span>')->implode(' ');
+                        $policyBadges = collect($shipment->policy_numbers)->map(fn($p) => '<span class="badge bg-secondary/20 text-secondary">'.e($p).'</span>')->implode(' ');
                         $containerSizes = $containers->pluck('container_size')->filter()->implode(' / ');
                     @endphp
                     {
                         id: {{ $shipment->id }},
                         container_number: @json($containerBadges ?: e($shipment->container_number)),
-                        policy_number: @json($shipment->policy_number),
+                        policy_number: @json($policyBadges ?: e($shipment->policy_number)),
                         invoices: @json($shipment->invoices->isNotEmpty() ? $shipment->invoices->map(fn($inv) => '<span class="badge bg-primary/20 text-primary">#'.e($inv->invoice_number).'</span>')->implode(' ') : '-'),
                         container_size: @json($containerSizes ?: ($shipment->container_size ?? '-')),
                         shipping_date: '{{ $shipment->shipping_date->format("d M Y") }}',

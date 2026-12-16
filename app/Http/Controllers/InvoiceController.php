@@ -498,7 +498,7 @@ class InvoiceController extends Controller
                     <tr>
                         <td>' . ($rowIndex++) . '</td>
                         <td>' . e($container->container_number) . '</td>
-                        <td>' . e($shipment->policy_number) . '</td>
+                        <td>' . e($shipment->policy_numbers_display) . '</td>
                         <td>' . ($shipment->status === 'shipped' ? 'مشحون' : 'غير مشحون') . '</td>
                         <td>' . ($container->weight !== null ? $container->weight : 'غير محدد') . '</td>
                         <td>' . e($container->formatted_size) . '</td>

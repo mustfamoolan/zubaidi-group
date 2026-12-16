@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Validator;
 
 class ShipmentController extends Controller
 {
@@ -41,10 +41,7 @@ class ShipmentController extends Controller
             ]);
         }
 
-        $existing = Shipment::with(['company', 'containers'])
-            ->where('policy_number', $policyNumber)
-            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
-            ->first();
+        $existing = $this->findExistingByPolicyNumber($policyNumber, $ignoreId);
 
         if (!$existing) {
             return response()->json([
@@ -57,7 +54,7 @@ class ShipmentController extends Controller
             'exists' => true,
             'shipment' => [
                 'id' => $existing->id,
-                'policy_number' => $existing->policy_number,
+                'policy_number' => $existing->policy_numbers_display,
                 'company_name' => $existing->company->name ?? 'غير محدد',
                 'shipping_date' => $existing->shipping_date ? $existing->shipping_date->format('Y-m-d') : null,
                 'container_numbers' => $existing->container_numbers,
@@ -66,6 +63,21 @@ class ShipmentController extends Controller
                     : null,
             ],
         ]);
+    }
+
+    /**
+     * البحث عن شحنة تحتوي على رقم بوليصة مطابق في أي من حقول البوليصات الثلاثة
+     */
+    private function findExistingByPolicyNumber(string $policyNumber, mixed $ignoreId = null): ?Shipment
+    {
+        return Shipment::with(['company', 'containers'])
+            ->where(function ($query) use ($policyNumber) {
+                $query->where('policy_number', $policyNumber)
+                    ->orWhere('policy_number_2', $policyNumber)
+                    ->orWhere('policy_number_3', $policyNumber);
+            })
+            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
+            ->first();
     }
 
     /**
@@ -91,6 +103,8 @@ class ShipmentController extends Controller
         $data = array_merge([
             'status' => $validated['status'],
             'policy_number' => $validated['policy_number'],
+            'policy_number_2' => $validated['policy_number_2'] ?? null,
+            'policy_number_3' => $validated['policy_number_3'] ?? null,
             'shipping_date' => $validated['shipping_date'],
         ], $summary);
 
@@ -161,6 +175,8 @@ class ShipmentController extends Controller
         $data = array_merge([
             'status' => $validated['status'],
             'policy_number' => $validated['policy_number'],
+            'policy_number_2' => $validated['policy_number_2'] ?? null,
+            'policy_number_3' => $validated['policy_number_3'] ?? null,
             'shipping_date' => $validated['shipping_date'],
         ], $summary);
 
@@ -242,11 +258,15 @@ class ShipmentController extends Controller
      */
     private function normalizeShipmentRequest(Request $request): void
     {
-        if ($request->has('policy_number')) {
-            $request->merge([
-                'policy_number' => trim((string) $request->input('policy_number')),
-            ]);
-        }
+        $policy1 = trim((string) $request->input('policy_number', ''));
+        $policy2 = trim((string) $request->input('policy_number_2', ''));
+        $policy3 = trim((string) $request->input('policy_number_3', ''));
+
+        $request->merge([
+            'policy_number' => $policy1,
+            'policy_number_2' => $policy2 === '' ? null : $policy2,
+            'policy_number_3' => $policy3 === '' ? null : $policy3,
+        ]);
 
         if (is_array($request->input('containers'))) {
             $cleaned = [];
@@ -274,12 +294,9 @@ class ShipmentController extends Controller
     {
         $rules = [
             'status' => 'required|in:shipped,not_shipped',
-            'policy_number' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('shipments', 'policy_number')->ignore($shipment?->id),
-            ],
+            'policy_number' => ['required', 'string', 'max:255'],
+            'policy_number_2' => ['nullable', 'string', 'max:255'],
+            'policy_number_3' => ['nullable', 'string', 'max:255'],
             'invoice_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             'shipping_date' => 'required|date',
             'invoices' => 'nullable|array',
@@ -299,8 +316,7 @@ class ShipmentController extends Controller
         }
 
         $messages = [
-            'policy_number.required' => 'يرجى إدخال رقم البوليصة.',
-            'policy_number.unique' => 'رقم البوليصة مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم البوليصة.',
+            'policy_number.required' => 'يرجى إدخال رقم البوليصة الأولى.',
             'containers.required' => 'يجب إضافة حاوية واحدة على الأقل.',
             'containers.min' => 'يجب إضافة حاوية واحدة على الأقل.',
             'containers.*.container_number.required' => 'يرجى إدخال رقم الحاوية لكل حاوية.',
@@ -310,7 +326,34 @@ class ShipmentController extends Controller
             'containers.*.carton_count.min' => 'عدد الكراتين لا يمكن أن يكون أقل من صفر.',
         ];
 
-        return $request->validate($rules, $messages);
+        $validator = Validator::make($request->all(), $rules, $messages);
+
+        $validator->after(function ($validator) use ($request, $shipment) {
+            $fields = [
+                'policy_number' => trim((string) $request->input('policy_number', '')),
+                'policy_number_2' => trim((string) $request->input('policy_number_2', '')),
+                'policy_number_3' => trim((string) $request->input('policy_number_3', '')),
+            ];
+
+            $seenInForm = [];
+            foreach ($fields as $field => $value) {
+                if ($value === '') {
+                    continue;
+                }
+
+                if (isset($seenInForm[$value])) {
+                    $validator->errors()->add($field, "رقم البوليصة ({$value}) مكرر في نفس الشحنة.");
+                    continue;
+                }
+                $seenInForm[$value] = true;
+
+                if ($this->findExistingByPolicyNumber($value, $shipment?->id)) {
+                    $validator->errors()->add($field, "رقم البوليصة ({$value}) مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم البوليصة.");
+                }
+            }
+        });
+
+        return $validator->validate();
     }
 
     /**

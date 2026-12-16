@@ -14,6 +14,8 @@ class Shipment extends Model
         'status',
         'container_number',
         'policy_number',
+        'policy_number_2',
+        'policy_number_3',
         'invoice_file',
         'weight',
         'container_size',
@@ -67,6 +69,27 @@ class Shipment extends Model
                 'carton_count' => $this->carton_count,
             ]),
         ]);
+    }
+
+    /**
+     * قائمة أرقام البوليصات غير الفارغة للشحنة (حتى 3 بوليصات)
+     */
+    public function getPolicyNumbersAttribute(): array
+    {
+        return array_values(array_filter([
+            trim((string) $this->policy_number),
+            trim((string) $this->policy_number_2),
+            trim((string) $this->policy_number_3),
+        ], fn ($val) => $val !== ''));
+    }
+
+    /**
+     * عرض جميع أرقام البوليصات كنص واحد
+     */
+    public function getPolicyNumbersDisplayAttribute(): string
+    {
+        $list = $this->policy_numbers;
+        return !empty($list) ? implode(' / ', $list) : ($this->policy_number ?? '-');
     }
 
     /**
