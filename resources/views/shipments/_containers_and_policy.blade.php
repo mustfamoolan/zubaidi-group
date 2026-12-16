@@ -180,9 +180,39 @@
                                :name="'containers[' + index + '][container_number]'"
                                type="text"
                                class="form-input"
+                               :class="{ 'border-danger text-danger focus:border-danger': container.exists || container.localDuplicate }"
                                x-model="container.container_number"
+                               @input.debounce.400ms="checkAllContainers(index)"
+                               @blur="checkAllContainers(index)"
                                placeholder="رقم الحاوية"
                                required />
+
+                        <div x-show="container.checking" class="text-xs text-info mt-1" style="display: none;">
+                            جاري التحقق من رقم الحاوية...
+                        </div>
+
+                        <div x-show="container.localDuplicate"
+                             class="mt-2 p-2 rounded border border-danger bg-danger-light text-danger text-xs"
+                             style="display: none;">
+                            <strong>تنبيه:</strong> رقم الحاوية مكرر في حاوية أخرى ضمن نفس الشحنة!
+                        </div>
+
+                        <div x-show="!container.localDuplicate && container.exists"
+                             class="mt-2 p-2.5 rounded border border-danger bg-danger-light text-danger text-xs"
+                             style="display: none;">
+                            <div class="font-bold mb-1">تنبيه: رقم الحاوية موجود مسبقاً في شحنة أخرى!</div>
+                            <div x-show="container.duplicateShipment">
+                                <span>الشركة: <strong x-text="container.duplicateShipment?.company_name"></strong></span>
+                                <span class="mx-1">|</span>
+                                <span>البوليصة: <strong x-text="container.duplicateShipment?.policy_number || '-'"></strong></span>
+                                <div class="mt-0.5">التاريخ: <strong x-text="container.duplicateShipment?.shipping_date || '-'"></strong></div>
+                                <template x-if="container.duplicateShipment?.url">
+                                    <a :href="container.duplicateShipment.url" target="_blank" class="underline font-semibold inline-block mt-1">
+                                        عرض الشحنة المسجلة
+                                    </a>
+                                </template>
+                            </div>
+                        </div>
                     </div>
 
                     <div>
@@ -236,16 +266,34 @@
             lastChecked: null,
         });
 
+        const makeContainerState = (c = {}) => ({
+            container_number: c.container_number || '',
+            weight: c.weight ?? '',
+            container_size: c.container_size || '',
+            carton_count: c.carton_count ?? '',
+            checking: false,
+            exists: false,
+            localDuplicate: false,
+            duplicateShipment: null,
+            lastChecked: null,
+        });
+
         Alpine.data('shipmentForm', () => ({
             policies: @json($initialPolicies).map(p => makePolicyState(p.value, p.date)),
             ignoreId: @json($ignoreShipmentId),
-            containers: @json($initialContainers),
+            containers: @json($initialContainers).map(c => makeContainerState(c)),
 
             init() {
                 this.refreshLocalDuplicates();
+                this.refreshLocalContainerDuplicates();
                 this.policies.forEach((p, idx) => {
                     if ((p.value || '').trim() !== '') {
                         this.checkPolicyField(idx);
+                    }
+                });
+                this.containers.forEach((c, idx) => {
+                    if ((c.container_number || '').trim() !== '') {
+                        this.checkContainerField(idx);
                     }
                 });
             },
@@ -276,33 +324,37 @@
             },
 
             addContainer() {
-                this.containers.push({
-                    container_number: '',
-                    weight: '',
-                    container_size: '',
-                    carton_count: ''
-                });
+                this.containers.push(makeContainerState());
             },
 
             removeContainer(index) {
                 if (this.containers.length > 1) {
                     this.containers.splice(index, 1);
+                    this.refreshLocalContainerDuplicates();
                 }
             },
 
-            refreshLocalDuplicates() {
+            markLocalDuplicates(items, getValue) {
                 const counts = {};
-                this.policies.forEach((p) => {
-                    const v = (p.value || '').trim();
+                items.forEach((item) => {
+                    const v = (getValue(item) || '').trim();
                     if (v !== '') {
                         counts[v] = (counts[v] || 0) + 1;
                     }
                 });
 
-                this.policies.forEach((p) => {
-                    const v = (p.value || '').trim();
-                    p.localDuplicate = v !== '' && counts[v] > 1;
+                items.forEach((item) => {
+                    const v = (getValue(item) || '').trim();
+                    item.localDuplicate = v !== '' && counts[v] > 1;
                 });
+            },
+
+            refreshLocalDuplicates() {
+                this.markLocalDuplicates(this.policies, p => p.value);
+            },
+
+            refreshLocalContainerDuplicates() {
+                this.markLocalDuplicates(this.containers, c => c.container_number);
             },
 
             async checkAllPolicies(changedIndex) {
@@ -310,26 +362,30 @@
                 await this.checkPolicyField(changedIndex);
             },
 
-            async checkPolicyField(index) {
-                const policy = this.policies[index];
-                if (!policy) return;
+            async checkAllContainers(changedIndex) {
+                this.refreshLocalContainerDuplicates();
+                await this.checkContainerField(changedIndex);
+            },
 
-                const value = (policy.value || '').trim();
-                if (!value) {
-                    policy.exists = false;
-                    policy.duplicateShipment = null;
-                    policy.lastChecked = '';
+            async checkRemoteField(item, value, endpoint, paramName) {
+                if (!item) return;
+
+                const trimmed = (value || '').trim();
+                if (!trimmed) {
+                    item.exists = false;
+                    item.duplicateShipment = null;
+                    item.lastChecked = '';
                     return;
                 }
 
-                policy.checking = true;
+                item.checking = true;
                 try {
-                    const params = new URLSearchParams({ policy_number: value });
+                    const params = new URLSearchParams({ [paramName]: trimmed });
                     if (this.ignoreId) {
                         params.append('ignore_id', this.ignoreId);
                     }
 
-                    const response = await fetch(`{{ route('shipments.check-policy-number') }}?${params.toString()}`, {
+                    const response = await fetch(`${endpoint}?${params.toString()}`, {
                         headers: {
                             'Accept': 'application/json'
                         }
@@ -340,58 +396,104 @@
                     }
 
                     const data = await response.json();
-                    policy.exists = Boolean(data.exists);
-                    policy.duplicateShipment = data.shipment || null;
-                    policy.lastChecked = value;
+                    item.exists = Boolean(data.exists);
+                    item.duplicateShipment = data.shipment || null;
+                    item.lastChecked = trimmed;
                 } catch (error) {
-                    console.error('Error checking policy number:', error);
+                    console.error(`Error checking ${paramName}:`, error);
                 } finally {
-                    policy.checking = false;
+                    item.checking = false;
                 }
+            },
+
+            async checkPolicyField(index) {
+                const policy = this.policies[index];
+                if (!policy) return;
+                await this.checkRemoteField(
+                    policy,
+                    policy.value,
+                    '{{ route('shipments.check-policy-number') }}',
+                    'policy_number'
+                );
+            },
+
+            async checkContainerField(index) {
+                const container = this.containers[index];
+                if (!container) return;
+                await this.checkRemoteField(
+                    container,
+                    container.container_number,
+                    '{{ route('shipments.check-container-number') }}',
+                    'container_number'
+                );
             },
 
             async handleSubmit(event) {
                 const form = event.target;
                 this.refreshLocalDuplicates();
+                this.refreshLocalContainerDuplicates();
 
-                let needsNetworkCheck = false;
-                for (let i = 0; i < this.policies.length; i++) {
-                    const v = (this.policies[i].value || '').trim();
-                    if (v && v !== this.policies[i].lastChecked) {
-                        needsNetworkCheck = true;
+                const pendingChecks = [];
+                this.policies.forEach((p, idx) => {
+                    const v = (p.value || '').trim();
+                    if (v && v !== p.lastChecked) {
+                        pendingChecks.push(this.checkPolicyField(idx));
                     }
-                }
+                });
+                this.containers.forEach((c, idx) => {
+                    const v = (c.container_number || '').trim();
+                    if (v && v !== c.lastChecked) {
+                        pendingChecks.push(this.checkContainerField(idx));
+                    }
+                });
 
-                if (needsNetworkCheck) {
+                if (pendingChecks.length > 0) {
                     event.preventDefault();
-                    await Promise.all(
-                        this.policies.map((p, idx) => {
-                            const v = (p.value || '').trim();
-                            return v && v !== p.lastChecked ? this.checkPolicyField(idx) : Promise.resolve();
-                        })
-                    );
+                    await Promise.all(pendingChecks);
 
-                    const firstBadAfterCheck = this.policies.findIndex(p => p.localDuplicate || p.exists);
-                    if (firstBadAfterCheck === -1) {
+                    if (!this.focusFirstDuplicateError()) {
                         form.submit();
-                        return;
                     }
+                    return;
                 }
 
-                const badIndex = this.policies.findIndex(p => p.localDuplicate || p.exists);
-                if (badIndex !== -1) {
+                if (this.focusFirstDuplicateError()) {
                     event.preventDefault();
-                    const fieldEl = document.getElementById(this.policyFieldName(badIndex));
+                }
+            },
+
+            focusFirstDuplicateError() {
+                const badPolicyIdx = this.policies.findIndex(p => p.localDuplicate || p.exists);
+                if (badPolicyIdx !== -1) {
+                    const fieldEl = document.getElementById(this.policyFieldName(badPolicyIdx));
                     if (fieldEl) {
                         fieldEl.focus();
                         fieldEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
                     alert(
-                        this.policies[badIndex].localDuplicate
+                        this.policies[badPolicyIdx].localDuplicate
                             ? 'يوجد تكرار في أرقام البوليصات داخل نفس الشحنة.'
                             : 'رقم البوليصة مسجل مسبقاً في شحنة أخرى. يرجى استخدام رقم بوليصة مختلف.'
                     );
+                    return true;
                 }
+
+                const badContainerIdx = this.containers.findIndex(c => c.localDuplicate || c.exists);
+                if (badContainerIdx !== -1) {
+                    const fieldEl = document.getElementById('container_number_' + badContainerIdx);
+                    if (fieldEl) {
+                        fieldEl.focus();
+                        fieldEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    alert(
+                        this.containers[badContainerIdx].localDuplicate
+                            ? 'يوجد تكرار في أرقام الحاويات داخل نفس الشحنة.'
+                            : 'رقم الحاوية مسجل مسبقاً في شحنة أخرى. يرجى استخدام رقم حاوية مختلف.'
+                    );
+                    return true;
+                }
+
+                return false;
             }
         }));
     });

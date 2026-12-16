@@ -68,6 +68,7 @@ Route::middleware('auth')->group(function () {
 
     // Shipments Management
     Route::get('shipments/check-policy-number', [ShipmentController::class, 'checkPolicyNumber'])->name('shipments.check-policy-number');
+    Route::get('shipments/check-container-number', [ShipmentController::class, 'checkContainerNumber'])->name('shipments.check-container-number');
     Route::get('companies/{company}/shipments/print-all', [ShipmentController::class, 'printAll'])->name('companies.shipments.print-all');
     Route::resource('companies.shipments', ShipmentController::class);
     Route::patch('companies/{company}/shipments/{shipment}/update-received-status', [ShipmentController::class, 'updateReceivedStatus'])->name('companies.shipments.update-received-status');

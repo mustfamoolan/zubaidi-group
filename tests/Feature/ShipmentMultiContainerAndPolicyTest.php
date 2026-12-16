@@ -680,4 +680,91 @@ class ShipmentMultiContainerAndPolicyTest extends TestCase
 
         $this->assertCount(1, $linkedInvoice->fresh()->shipments);
     }
+
+    public function test_container_number_cannot_be_duplicated_and_live_check_detects_it(): void
+    {
+        $user = User::create([
+            'name' => 'Tester',
+            'email' => 'tester6@example.com',
+            'password' => bcrypt('password'),
+        ]);
+        $companyA = Company::create(['name' => 'شركة أ']);
+        $companyB = Company::create(['name' => 'شركة ب']);
+
+        // Reject duplicate container numbers inside same shipment
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
+            'policy_number' => 'POL-CONT-SAME',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'CONT-DUP', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+                ['container_number' => 'CONT-DUP', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
+            ],
+        ])->assertSessionHasErrors('containers.1.container_number');
+
+        // Create shipment in Company A with unique container numbers
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyA), [
+            'policy_number' => 'POL-CONT-OK',
+            'status' => 'shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'CONT-UNIQ-1', 'weight' => '100', 'container_size' => '20', 'carton_count' => '10'],
+                ['container_number' => 'CONT-UNIQ-2', 'weight' => '200', 'container_size' => '40', 'carton_count' => '20'],
+            ],
+        ])->assertRedirect();
+
+        $shipmentA = Shipment::where('policy_number', 'POL-CONT-OK')->firstOrFail();
+
+        // Live AJAX check detects CONT-UNIQ-2 and returns shipment metadata
+        $this->actingAs($user)
+            ->getJson(route('shipments.check-container-number', ['container_number' => 'CONT-UNIQ-2']))
+            ->assertOk()
+            ->assertJson([
+                'exists' => true,
+                'shipment' => [
+                    'id' => $shipmentA->id,
+                    'company_name' => 'شركة أ',
+                    'policy_number' => 'POL-CONT-OK',
+                ],
+            ]);
+
+        // Live AJAX check ignores own shipment when editing
+        $this->actingAs($user)
+            ->getJson(route('shipments.check-container-number', [
+                'container_number' => 'CONT-UNIQ-2',
+                'ignore_id' => $shipmentA->id,
+            ]))
+            ->assertOk()
+            ->assertJson([
+                'exists' => false,
+                'shipment' => null,
+            ]);
+
+        // Cannot reuse CONT-UNIQ-2 in another company's shipment
+        $this->actingAs($user)->post(route('companies.shipments.store', $companyB), [
+            'policy_number' => 'POL-CONT-B',
+            'status' => 'not_shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'CONT-UNIQ-2', 'weight' => '300', 'container_size' => '40', 'carton_count' => '30'],
+            ],
+        ])->assertSessionHasErrors('containers.0.container_number');
+
+        // Updating shipment A keeping its own container number succeeds
+        $this->actingAs($user)->put(route('companies.shipments.update', [$companyA, $shipmentA]), [
+            'policy_number' => 'POL-CONT-OK',
+            'status' => 'shipped',
+            'shipping_date' => '2026-12-16',
+            'containers' => [
+                ['container_number' => 'CONT-UNIQ-1', 'weight' => '120', 'container_size' => '20', 'carton_count' => '12'],
+                ['container_number' => 'CONT-UNIQ-2', 'weight' => '220', 'container_size' => '40', 'carton_count' => '22'],
+            ],
+        ])->assertRedirect();
+
+        // Create view renders container duplicate alert & check URL
+        $this->actingAs($user)->get(route('companies.shipments.create', $companyB))
+            ->assertOk()
+            ->assertSee(route('shipments.check-container-number'), false)
+            ->assertSee('تنبيه: رقم الحاوية موجود مسبقاً في شحنة أخرى!', false);
+    }
 }

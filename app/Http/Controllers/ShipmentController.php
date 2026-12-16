@@ -35,14 +35,36 @@ class ShipmentController extends Controller
         $ignoreId = $request->query('ignore_id');
 
         if ($policyNumber === '') {
-            return response()->json([
-                'exists' => false,
-                'shipment' => null,
-            ]);
+            return $this->duplicateShipmentResponse(null);
         }
 
-        $existing = $this->findExistingByPolicyNumber($policyNumber, $ignoreId);
+        return $this->duplicateShipmentResponse(
+            $this->findExistingByPolicyNumber($policyNumber, $ignoreId)
+        );
+    }
 
+    /**
+     * التحقق الفوري من عدم تكرار رقم الحاوية على مستوى النظام
+     */
+    public function checkContainerNumber(Request $request)
+    {
+        $containerNumber = trim((string) $request->query('container_number', ''));
+        $ignoreId = $request->query('ignore_id');
+
+        if ($containerNumber === '') {
+            return $this->duplicateShipmentResponse(null);
+        }
+
+        return $this->duplicateShipmentResponse(
+            $this->findExistingByContainerNumber($containerNumber, $ignoreId)
+        );
+    }
+
+    /**
+     * تنسيق استجابة JSON لنتيجة فحص التكرار (بوليصة أو حاوية)
+     */
+    private function duplicateShipmentResponse(?Shipment $existing)
+    {
         if (!$existing) {
             return response()->json([
                 'exists' => false,
@@ -75,6 +97,23 @@ class ShipmentController extends Controller
                 $query->where('policy_number', $policyNumber)
                     ->orWhere('policy_number_2', $policyNumber)
                     ->orWhere('policy_number_3', $policyNumber);
+            })
+            ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
+            ->first();
+    }
+
+    /**
+     * البحث عن شحنة تحتوي على رقم حاوية مطابق في النظام
+     */
+    private function findExistingByContainerNumber(string $containerNumber, mixed $ignoreId = null): ?Shipment
+    {
+        return Shipment::with(['company', 'containers'])
+            ->where(function ($query) use ($containerNumber) {
+                $query->whereHas('containers', fn ($sub) => $sub->where('container_number', $containerNumber))
+                    ->orWhere(function ($legacy) use ($containerNumber) {
+                        $legacy->whereDoesntHave('containers')
+                            ->where('container_number', $containerNumber);
+                    });
             })
             ->when($ignoreId, fn ($query) => $query->where('id', '!=', $ignoreId))
             ->first();
@@ -368,6 +407,25 @@ class ShipmentController extends Controller
 
                 if ($this->findExistingByPolicyNumber($value, $shipment?->id)) {
                     $validator->errors()->add($field, "رقم البوليصة ({$value}) مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم البوليصة.");
+                }
+            }
+
+            $seenContainers = [];
+            foreach ((array) $request->input('containers', []) as $index => $container) {
+                $containerNumber = trim((string) ($container['container_number'] ?? ''));
+                if ($containerNumber === '') {
+                    continue;
+                }
+
+                $fieldKey = "containers.{$index}.container_number";
+                if (isset($seenContainers[$containerNumber])) {
+                    $validator->errors()->add($fieldKey, "رقم الحاوية ({$containerNumber}) مكرر في نفس الشحنة.");
+                    continue;
+                }
+                $seenContainers[$containerNumber] = true;
+
+                if ($this->findExistingByContainerNumber($containerNumber, $shipment?->id)) {
+                    $validator->errors()->add($fieldKey, "رقم الحاوية ({$containerNumber}) مسجل مسبقاً في شحنة أخرى، لا يمكن تكرار رقم الحاوية.");
                 }
             }
 
